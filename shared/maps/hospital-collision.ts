@@ -1,15 +1,12 @@
 
 import {
-    NodeIO,
-    type Node,
-} from "@gltf-transform/core";
+    HOSPITAL_LAYOUT,
+    type HospitalWall,
+} from "./hospital-layout.js";
 
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-
-// ============================================================
+// ======================================================
 // TYPES
-// ============================================================
+// ======================================================
 
 export interface Vec3 {
     x: number;
@@ -34,23 +31,23 @@ export interface HospitalSpawnPoint {
     position: Vec3;
 }
 
-// ============================================================
+// ======================================================
 // VECTOR HELPERS
-// ============================================================
-
-function add(a: Vec3, b: Vec3): Vec3 {
-    return {
-        x: a.x + b.x,
-        y: a.y + b.y,
-        z: a.z + b.z,
-    };
-}
+// ======================================================
 
 function subtract(a: Vec3, b: Vec3): Vec3 {
     return {
         x: a.x - b.x,
         y: a.y - b.y,
         z: a.z - b.z,
+    };
+}
+
+function add(a: Vec3, b: Vec3): Vec3 {
+    return {
+        x: a.x + b.x,
+        y: a.y + b.y,
+        z: a.z + b.z,
     };
 }
 
@@ -66,39 +63,11 @@ function dot(a: Vec3, b: Vec3): number {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-function transformPoint(
-    x: number,
-    y: number,
-    z: number,
-    matrix: ArrayLike<number>,
-): Vec3 {
-    const w =
-        matrix[3] * x +
-        matrix[7] * y +
-        matrix[11] * z +
-        matrix[15];
-
-    const divisor = Math.abs(w) > 1e-12 ? w : 1;
-
+function cross(a: Vec3, b: Vec3): Vec3 {
     return {
-        x: (
-            matrix[0] * x +
-            matrix[4] * y +
-            matrix[8] * z +
-            matrix[12]
-        ) / divisor,
-        y: (
-            matrix[1] * x +
-            matrix[5] * y +
-            matrix[9] * z +
-            matrix[13]
-        ) / divisor,
-        z: (
-            matrix[2] * x +
-            matrix[6] * y +
-            matrix[10] * z +
-            matrix[14]
-        ) / divisor,
+        x: a.y * b.z - a.z * b.y,
+        y: a.z * b.x - a.x * b.z,
+        z: a.x * b.y - a.y * b.x,
     };
 }
 
@@ -107,19 +76,12 @@ function triangleNormal(
     b: Vec3,
     c: Vec3,
 ): Vec3 {
-    const ab = subtract(b, a);
-    const ac = subtract(c, a);
-
-    return {
-        x: ab.y * ac.z - ab.z * ac.y,
-        y: ab.z * ac.x - ab.x * ac.z,
-        z: ab.x * ac.y - ab.y * ac.x,
-    };
+    return cross(subtract(b, a), subtract(c, a));
 }
 
-// ============================================================
+// ======================================================
 // CLOSEST POINT
-// ============================================================
+// ======================================================
 
 function closestPointOnSegment(
     p: Vec3,
@@ -129,9 +91,7 @@ function closestPointOnSegment(
     const ab = subtract(b, a);
     const denominator = dot(ab, ab);
 
-    if (denominator <= 1e-12) {
-        return a;
-    }
+    if (denominator <= 1e-12) return a;
 
     const t = Math.max(
         0,
@@ -168,8 +128,10 @@ function closestPointOnTriangle(
     const vc = d1 * d4 - d3 * d2;
 
     if (vc <= 0 && d1 >= 0 && d3 <= 0) {
-        const v = d1 / (d1 - d3);
-        return add(a, scale(ab, v));
+        return add(
+            a,
+            scale(ab, d1 / (d1 - d3)),
+        );
     }
 
     const cp = subtract(p, c);
@@ -181,8 +143,10 @@ function closestPointOnTriangle(
     const vb = d5 * d2 - d1 * d6;
 
     if (vb <= 0 && d2 >= 0 && d6 <= 0) {
-        const w = d2 / (d2 - d6);
-        return add(a, scale(ac, w));
+        return add(
+            a,
+            scale(ac, d2 / (d2 - d6)),
+        );
     }
 
     const va = d3 * d6 - d5 * d4;
@@ -193,21 +157,21 @@ function closestPointOnTriangle(
         d5 - d6 >= 0
     ) {
         const edge = subtract(c, b);
-        const denominator =
-            (d4 - d3) + (d5 - d6);
+        const denominator = (d4 - d3) + (d5 - d6);
 
-        if (Math.abs(denominator) <= 1e-12) {
+        if (Math.abs(denominator) < 1e-12) {
             return closestPointOnSegment(p, b, c);
         }
 
-        const w = (d4 - d3) / denominator;
-
-        return add(b, scale(edge, w));
+        return add(
+            b,
+            scale(edge, (d4 - d3) / denominator),
+        );
     }
 
     const denominator = va + vb + vc;
 
-    if (Math.abs(denominator) <= 1e-12) {
+    if (Math.abs(denominator) < 1e-12) {
         const candidates = [
             closestPointOnSegment(p, a, b),
             closestPointOnSegment(p, b, c),
@@ -215,35 +179,84 @@ function closestPointOnTriangle(
         ];
 
         return candidates.reduce((best, point) => {
-            const currentDistance = dot(
+            const d = dot(
                 subtract(p, point),
                 subtract(p, point),
             );
 
-            const bestDistance = dot(
+            const bestD = dot(
                 subtract(p, best),
                 subtract(p, best),
             );
 
-            return currentDistance < bestDistance
-                ? point
-                : best;
+            return d < bestD ? point : best;
         });
     }
 
-    const inverse = 1 / denominator;
-    const v = vb * inverse;
-    const w = vc * inverse;
+    const v = vb / denominator;
+    const w = vc / denominator;
 
     return add(
         a,
-        add(scale(ab, v), scale(ac, w)),
+        add(
+            scale(ab, v),
+            scale(ac, w),
+        ),
     );
 }
 
-// ============================================================
-// SPHERE / TRIANGLE COLLISION
-// ============================================================
+// ======================================================
+// CREATE WALL COLLISION TRIANGLES
+// ======================================================
+
+function makeBoxTriangles(
+    wall: HospitalWall,
+): CollisionTriangle[] {
+    const x0 = wall.x - wall.width / 2;
+    const x1 = wall.x + wall.width / 2;
+
+    const y0 = wall.y - wall.height / 2;
+    const y1 = wall.y + wall.height / 2;
+
+    const z0 = wall.z - wall.depth / 2;
+    const z1 = wall.z + wall.depth / 2;
+
+    const p = {
+        lbf: { x: x0, y: y0, z: z1 },
+        rbf: { x: x1, y: y0, z: z1 },
+        ltf: { x: x0, y: y1, z: z1 },
+        rtf: { x: x1, y: y1, z: z1 },
+
+        lbb: { x: x0, y: y0, z: z0 },
+        rbb: { x: x1, y: y0, z: z0 },
+        ltb: { x: x0, y: y1, z: z0 },
+        rtb: { x: x1, y: y1, z: z0 },
+    };
+
+    const faces: Vec3[][] = [
+        [p.lbf, p.rbf, p.rtf, p.ltf],
+        [p.rbb, p.lbb, p.ltb, p.rtb],
+        [p.lbb, p.lbf, p.ltf, p.ltb],
+        [p.rbf, p.rbb, p.rtb, p.rtf],
+        [p.ltf, p.rtf, p.rtb, p.ltb],
+        [p.lbb, p.rbb, p.rbf, p.lbf],
+    ];
+
+    const triangles: CollisionTriangle[] = [];
+
+    for (const [a, b, c, d] of faces) {
+        triangles.push(
+            { a, b, c },
+            { a, b: c, c: d },
+        );
+    }
+
+    return triangles;
+}
+
+// ======================================================
+// SPHERE COLLISION
+// ======================================================
 
 function resolveSphere(
     center: Vec3,
@@ -299,10 +312,7 @@ function resolveSphere(
 
             result = add(
                 result,
-                scale(
-                    normal,
-                    radius - distance + 1e-5,
-                ),
+                scale(normal, radius - distance + 1e-5),
             );
 
             collided = true;
@@ -320,10 +330,9 @@ function resolveSphere(
     };
 }
 
-// ============================================================
-// PLAYER COLLISION
-// position is the player's feet position.
-// ============================================================
+// ======================================================
+// PLAYER COLLISION RESOLUTION
+// ======================================================
 
 export function resolveHospitalPlayerCollision(
     position: Vec3,
@@ -378,413 +387,182 @@ export function resolveHospitalPlayerCollision(
     };
 }
 
-// ============================================================
-// HOSPITAL GLB COLLISION
-// ============================================================
+// ======================================================
+// HOSPITAL COLLISION - PROCEDURAL THREE.JS MAP
+// Không đọc GLB, không dùng NodeIO, không tìm marker.
+// ======================================================
 
 export class HospitalCollision {
-    private constructor(
-        private readonly triangles: CollisionTriangle[],
-        private readonly spawnPoints: HospitalSpawnPoint[],
-    ) {}
+    private readonly triangles: CollisionTriangle[];
+
+    private constructor() {
+        this.triangles = HOSPITAL_LAYOUT.walls.flatMap(
+            (wall) => makeBoxTriangles(wall),
+        );
+    }
+
+    // ==================================================
+    // LOAD PROCEDURAL MAP
+    // ==================================================
 
     static async load(): Promise<HospitalCollision> {
-        const relativePath =
-            "public/models/houses/hospital/hospital.glb";
-
-        const candidates = [
-            resolve(process.cwd(), relativePath),
-            resolve(process.cwd(), "..", relativePath),
-        ];
-
-        const filePath = candidates.find((path) =>
-            existsSync(path),
+        console.log(
+            "========== PROCEDURAL HOSPITAL COLLISION V2 ==========",
         );
 
-        if (!filePath) {
-            throw new Error(
-                "[HospitalCollision] Không tìm thấy hospital.glb.\n" +
-                candidates.join("\n"),
-            );
-        }
+        const collision = new HospitalCollision();
 
-        const io = new NodeIO();
-        const document = await io.read(filePath);
-        const scenes = document.getRoot().listScenes();
+        const spawnPoints = collision.getSpawnPoints();
 
-        if (scenes.length === 0) {
-            throw new Error(
-                "[HospitalCollision] GLB không có scene.",
-            );
-        }
-
-        const triangles: CollisionTriangle[] = [];
-        const spawnPoints: HospitalSpawnPoint[] = [];
-        const visited = new Set<Node>();
-
-        const visitNode = (node: Node): void => {
-            if (visited.has(node)) return;
-            visited.add(node);
-
-            const name = node.getName();
-            const isSpawn = name.toUpperCase().startsWith("SPAWN_");
-            const matrix = node.getWorldMatrix();
-
-            if (isSpawn) {
-                spawnPoints.push({
-                    name,
-                    position: transformPoint(
-                        0,
-                        0,
-                        0,
-                        matrix,
-                    ),
-                });
-            }
-
-            if (!isSpawn) {
-                const mesh = node.getMesh();
-
-                if (mesh) {
-                    for (const primitive of mesh.listPrimitives()) {
-                        const mode = primitive.getMode();
-
-                        if (
-                            mode !== null &&
-                            mode !== 4 &&
-                            mode !== 5 &&
-                            mode !== 6
-                        ) {
-                            continue;
-                        }
-
-                        const accessor =
-                            primitive.getAttribute("POSITION");
-
-                        if (!accessor) continue;
-
-                        const positions = accessor.getArray();
-
-                        if (!positions) continue;
-
-                        const vertexCount = accessor.getCount();
-                        const rawIndices =
-                            primitive.getIndices()?.getArray();
-
-                        const indices: number[] = [];
-
-                        if (rawIndices) {
-                            for (
-                                let i = 0;
-                                i < rawIndices.length;
-                                i++
-                            ) {
-                                indices.push(Number(rawIndices[i]));
-                            }
-                        } else {
-                            for (let i = 0; i < vertexCount; i++) {
-                                indices.push(i);
-                            }
-                        }
-
-                        const getVertex = (index: number): Vec3 => {
-                            const offset = index * 3;
-
-                            return transformPoint(
-                                Number(positions[offset]),
-                                Number(positions[offset + 1]),
-                                Number(positions[offset + 2]),
-                                matrix,
-                            );
-                        };
-
-                        const addTriangle = (
-                            ia: number,
-                            ib: number,
-                            ic: number,
-                        ): void => {
-                            if (
-                                ia < 0 ||
-                                ib < 0 ||
-                                ic < 0 ||
-                                ia >= vertexCount ||
-                                ib >= vertexCount ||
-                                ic >= vertexCount
-                            ) {
-                                return;
-                            }
-
-                            const a = getVertex(ia);
-                            const b = getVertex(ib);
-                            const c = getVertex(ic);
-
-                            const normal = triangleNormal(a, b, c);
-
-                            if (dot(normal, normal) < 1e-12) {
-                                return;
-                            }
-
-                            triangles.push({ a, b, c });
-                        };
-
-                        if (mode === 5) {
-                            for (
-                                let i = 0;
-                                i + 2 < indices.length;
-                                i++
-                            ) {
-                                if (i % 2 === 0) {
-                                    addTriangle(
-                                        indices[i],
-                                        indices[i + 1],
-                                        indices[i + 2],
-                                    );
-                                } else {
-                                    addTriangle(
-                                        indices[i + 1],
-                                        indices[i],
-                                        indices[i + 2],
-                                    );
-                                }
-                            }
-                        } else if (mode === 6) {
-                            for (
-                                let i = 1;
-                                i + 1 < indices.length;
-                                i++
-                            ) {
-                                addTriangle(
-                                    indices[0],
-                                    indices[i],
-                                    indices[i + 1],
-                                );
-                            }
-                        } else {
-                            for (
-                                let i = 0;
-                                i + 2 < indices.length;
-                                i += 3
-                            ) {
-                                addTriangle(
-                                    indices[i],
-                                    indices[i + 1],
-                                    indices[i + 2],
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-
-            for (const child of node.listChildren()) {
-                visitNode(child);
-            }
-        };
-
-        for (const scene of scenes) {
-    for (const node of scene.listChildren()) {
-        visitNode(node);
-    }
-}
-
-        if (triangles.length === 0) {
-            throw new Error(
-                "[HospitalCollision] Không trích xuất được tam giác từ GLB.",
-            );
-        }
-
-        console.log("[HospitalCollision] GLB loaded", {
-            filePath,
-            triangles: triangles.length,
-            spawnPoints: spawnPoints.length,
+        console.log("[HospitalCollision] Procedural map loaded:", {
+            mapId: HOSPITAL_LAYOUT.id,
+            width: HOSPITAL_LAYOUT.width,
+            depth: HOSPITAL_LAYOUT.depth,
+            walls: HOSPITAL_LAYOUT.walls.length,
+            triangles: collision.triangles.length,
+            spawnPoints,
         });
 
-        return new HospitalCollision(
-            triangles,
-            spawnPoints,
-        );
+        // Kiểm tra layout ngay khi tạo collision.
+        if (spawnPoints.length === 0) {
+            throw new Error(
+                "[HospitalCollision] HOSPITAL_LAYOUT has no spawn points.",
+            );
+        }
+
+        return collision;
     }
+
+    // ==================================================
+    // SPAWN POINTS
+    // ==================================================
 
     getSpawnPoints(): HospitalSpawnPoint[] {
-        return this.spawnPoints.map((spawn) => ({
+        return HOSPITAL_LAYOUT.spawns.map((spawn) => ({
             name: spawn.name,
-            position: { ...spawn.position },
+            position: {
+                x: spawn.position.x,
+                y: spawn.position.y,
+                z: spawn.position.z,
+            },
         }));
     }
-getSpawnGroundPosition(
-    spawn: HospitalSpawnPoint,
-    maxDrop = 8,
-): Vec3 | null {
-    const { x, y, z } = spawn.position;
 
-    const groundY = this.getGroundY(
-        x,
-        z,
-        y + 0.01,
-        maxDrop,
-    );
+    getSpawnGroundPosition(
+        spawn: HospitalSpawnPoint,
+        maxDrop = 8,
+    ): Vec3 | null {
+        const { x, y, z } = spawn.position;
 
-    if (groundY === null) {
-        console.warn(
-            `[HospitalCollision] Không tìm thấy mặt đất cho ${spawn.name}`,
-            spawn.position,
+        if (
+            !Number.isFinite(x) ||
+            !Number.isFinite(y) ||
+            !Number.isFinite(z)
+        ) {
+            console.warn(
+                "[HospitalCollision] Invalid spawn coordinates:",
+                spawn,
+            );
+
+            return null;
+        }
+
+        const groundY = this.getGroundY(
+            x,
+            z,
+            y + 0.01,
+            maxDrop,
         );
-        return null;
+
+        if (groundY === null) {
+            console.warn(
+                "[HospitalCollision] No ground at spawn:",
+                spawn,
+            );
+
+            return null;
+        }
+
+        const canStand = this.canMoveTo(
+            x,
+            z,
+            0.35,
+            groundY,
+            1.8,
+        );
+
+        if (!canStand) {
+            console.warn(
+                "[HospitalCollision] Spawn blocked:",
+                spawn,
+            );
+
+            return null;
+        }
+
+        return {
+            x,
+            y: groundY,
+            z,
+        };
     }
 
-    // Không spawn nếu thân nhân vật bị tường hoặc vật thể
-    // gần thẳng đứng chặn tại vị trí này.
-    if (!this.canMoveTo(x, z, 0.35, groundY, 1.8)) {
-        console.warn(
-            `[HospitalCollision] Spawn bị cản: ${spawn.name}`,
-            { x, y: groundY, z },
-        );
-        return null;
-    }
+    // ==================================================
+    // COLLISION DATA
+    // ==================================================
 
-    return {
-        x,
-        y: groundY,
-        z,
-    };
-}
     getTriangleCount(): number {
         return this.triangles.length;
     }
 
-    /**
-     * Tương thích với code cũ.
-     * Đây là tam giác GLB, không phải collision box.
-     */
     getCollisionBoxes(): CollisionTriangle[] {
         return this.triangles;
     }
-/**
- * Tìm mặt sàn gần nhất bên dưới chân nhân vật.
- * Sử dụng trực tiếp các tam giác trích xuất từ hospital.glb.
- */
-getGroundY(
-    x: number,
-    z: number,
-    maxY: number,
-    maxDrop = 8,
-    minSupportedSamples = 5,
-): number | null {
-    const EPSILON = 0.02;
-    const HEIGHT_TOLERANCE = 0.12;
 
-    // Tìm độ cao bề mặt ngang tại một điểm X/Z.
-    const findSurfaceAt = (
-        px: number,
-        pz: number,
-    ): number | null => {
-        let bestY: number | null = null;
+    // ==================================================
+    // GROUND
+    // ==================================================
 
-        for (const triangle of this.triangles) {
-            const { a, b, c } = triangle;
-
-            const normal = triangleNormal(a, b, c);
-            const normalLength = Math.hypot(
-                normal.x,
-                normal.y,
-                normal.z,
-            );
-
-            if (normalLength < 1e-8) continue;
-
-            // Chỉ xét bề mặt gần nằm ngang.
-            if (Math.abs(normal.y) / normalLength < 0.95) {
-                continue;
-            }
-
-            const denominator =
-                (b.z - c.z) * (a.x - c.x) +
-                (c.x - b.x) * (a.z - c.z);
-
-            if (Math.abs(denominator) < 1e-8) continue;
-
-            const u =
-                ((b.z - c.z) * (px - c.x) +
-                    (c.x - b.x) * (pz - c.z)) /
-                denominator;
-
-            const v =
-                ((c.z - a.z) * (px - c.x) +
-                    (a.x - c.x) * (pz - c.z)) /
-                denominator;
-
-            const w = 1 - u - v;
-
-            if (
-                u < -1e-5 ||
-                v < -1e-5 ||
-                w < -1e-5
-            ) {
-                continue;
-            }
-
-            const y =
-                u * a.y +
-                v * b.y +
-                w * c.y;
-
-            if (y > maxY + EPSILON) continue;
-            if (y < maxY - maxDrop) continue;
-
-            if (bestY === null || y > bestY) {
-                bestY = y;
-            }
-        }
-
-        return bestY;
-    };
-
-    // Tìm bề mặt cao nhất ngay dưới vị trí cần kiểm tra.
-    const centerY = findSurfaceAt(x, z);
-
-    if (centerY === null) {
-        return null;
-    }
-
-    // Kiểm tra xem độ cao đó có tiếp tục tồn tại xung quanh
-    // hay chỉ là mặt của một vật thể nhỏ.
-    const sampleOffsets = [
-        [-0.45, -0.45],
-        [0, -0.45],
-        [0.45, -0.45],
-        [-0.45, 0],
-        [0.45, 0],
-        [-0.45, 0.45],
-        [0, 0.45],
-        [0.45, 0.45],
-    ] as const;
-
-    let supportedSamples = 0;
-
-    for (const [dx, dz] of sampleOffsets) {
-        const sampleY = findSurfaceAt(x + dx, z + dz);
-
+    getGroundY(
+        x: number,
+        z: number,
+        maxY: number,
+        maxDrop = 8,
+        _minSupportedSamples = 5,
+    ): number | null {
         if (
-            sampleY !== null &&
-            Math.abs(sampleY - centerY) <= HEIGHT_TOLERANCE
+            !Number.isFinite(x) ||
+            !Number.isFinite(z) ||
+            !Number.isFinite(maxY)
         ) {
-            supportedSamples++;
+            return null;
         }
+
+        const groundY = 0;
+
+        const halfWidth = HOSPITAL_LAYOUT.width / 2;
+        const halfDepth = HOSPITAL_LAYOUT.depth / 2;
+
+        // Trừ độ dày tường và một khoảng an toàn.
+        const margin = 0.5;
+
+        const inside =
+            Math.abs(x) <= halfWidth - margin &&
+            Math.abs(z) <= halfDepth - margin;
+
+        if (!inside) return null;
+
+        if (maxY < groundY) return null;
+
+        if (maxY - groundY > maxDrop) return null;
+
+        return groundY;
     }
 
-    // Không coi một mặt nhỏ, thiếu hỗ trợ xung quanh,
-    // là sàn đứng ổn định.
- if (supportedSamples < minSupportedSamples) {
-    return null;
-}
+    // ==================================================
+    // MOVEMENT BETWEEN TWO POSITIONS
+    // ==================================================
 
-    return centerY;
-}
-
-    /**
-     * Kiểm tra đường di chuyển từ vị trí hiện tại đến vị trí đích.
-     * Giảm nguy cơ vượt xuyên tường khi di chuyển nhanh.
-     */
     canMoveBetween(
         from: Vec3,
         to: Vec3,
@@ -797,11 +575,11 @@ getGroundY(
 
         const distance = Math.hypot(dx, dy, dz);
 
-        // Kiểm tra đủ dày theo bán kính nhân vật.
-        const maxStep = Math.max(radius * 0.25, 0.05);
+        const stepSize = Math.max(radius * 0.25, 0.05);
+
         const steps = Math.max(
             1,
-            Math.ceil(distance / maxStep),
+            Math.ceil(distance / stepSize),
         );
 
         for (let i = 1; i <= steps; i++) {
@@ -811,13 +589,15 @@ getGroundY(
             const y = from.y + dy * t;
             const z = from.z + dz * t;
 
-            if (!this.canMoveTo(
-                x,
-                z,
-                radius,
-                y,
-                height,
-            )) {
+            if (
+                !this.canMoveTo(
+                    x,
+                    z,
+                    radius,
+                    y,
+                    height,
+                )
+            ) {
                 return false;
             }
         }
@@ -825,125 +605,126 @@ getGroundY(
         return true;
     }
 
+    // ==================================================
+    // CHECK PLAYER POSITION
+    // ==================================================
 
-canMoveTo(
-    x: number,
-    z: number,
-    radius = 0.35,
-    y = 0,
-    height = 1.8,
-): boolean {
-    if (
-        !Number.isFinite(x) ||
-        !Number.isFinite(y) ||
-        !Number.isFinite(z) ||
-        !Number.isFinite(radius) ||
-        !Number.isFinite(height) ||
-        radius <= 0 ||
-        height <= 0
-    ) {
-        return false;
-    }
+    canMoveTo(
+        x: number,
+        z: number,
+        radius = 0.35,
+        y = 0,
+        height = 1.8,
+    ): boolean {
+        if (
+            !Number.isFinite(x) ||
+            !Number.isFinite(y) ||
+            !Number.isFinite(z) ||
+            !Number.isFinite(radius) ||
+            !Number.isFinite(height) ||
+            radius <= 0 ||
+            height <= 0
+        ) {
+            return false;
+        }
 
-    // Thể tích va chạm của nhân vật, tính từ chân lên đầu.
-    const minX = x - radius;
-    const maxX = x + radius;
-    const minY = y;
-    const maxY = y + height;
-    const minZ = z - radius;
-    const maxZ = z + radius;
+        const halfWidth = HOSPITAL_LAYOUT.width / 2;
+        const halfDepth = HOSPITAL_LAYOUT.depth / 2;
 
-    // Chỉ lấy các tam giác GLB có bounding box giao với nhân vật.
-    const nearbyTriangles: CollisionTriangle[] = [];
+        const wallThickness = HOSPITAL_LAYOUT.wallThickness;
 
-    for (const triangle of this.triangles) {
-        const { a, b, c } = triangle;
+        // Giới hạn bên trong tường bao.
+        const minBoundaryX = -halfWidth + wallThickness / 2;
+        const maxBoundaryX = halfWidth - wallThickness / 2;
+
+        const minBoundaryZ = -halfDepth + wallThickness / 2;
+        const maxBoundaryZ = halfDepth - wallThickness / 2;
 
         if (
-            Math.max(a.x, b.x, c.x) < minX ||
-            Math.min(a.x, b.x, c.x) > maxX ||
-            Math.max(a.y, b.y, c.y) < minY ||
-            Math.min(a.y, b.y, c.y) > maxY ||
-            Math.max(a.z, b.z, c.z) < minZ ||
-            Math.min(a.z, b.z, c.z) > maxZ
+            x - radius < minBoundaryX ||
+            x + radius > maxBoundaryX ||
+            z - radius < minBoundaryZ ||
+            z + radius > maxBoundaryZ
         ) {
-            continue;
+            return false;
         }
 
-        nearbyTriangles.push(triangle);
-    }
+        const minX = x - radius;
+        const maxX = x + radius;
 
-    // Các tâm hình cầu dọc theo thân nhân vật.
-    // Ba hình cầu chồng lấn để xấp xỉ một capsule đứng.
-    const offsets = [
-        Math.min(radius, height / 2),
-        height / 2,
-        Math.max(height - radius, height / 2),
-    ];
+        const minY = y;
+        const maxY = y + height;
 
-    const centers = [...new Set(offsets)].map((offset) => ({
-        x,
-        y: y + offset,
-        z,
-    }));
+        const minZ = z - radius;
+        const maxZ = z + radius;
 
-    // Chừa một khoảng nhỏ để tránh báo va chạm do sai số số thực
-    // khi nhân vật đứng chính xác trên mặt sàn.
-    const collisionRadius = Math.max(0.01, radius - 0.02);
-    const collisionRadiusSquared =
-        collisionRadius * collisionRadius;
-
-    for (const triangle of nearbyTriangles) {
-        const { a, b, c } = triangle;
-
-        const normal = triangleNormal(a, b, c);
-        const normalLength = Math.hypot(
-            normal.x,
-            normal.y,
-            normal.z,
+        const collisionRadius = Math.max(
+            0.01,
+            radius - 0.02,
         );
 
-        if (normalLength < 1e-8) {
-            continue;
-        }
+        const radiusSquared =
+            collisionRadius * collisionRadius;
 
-        // Bỏ qua mặt sàn, trần và các bề mặt gần nằm ngang.
-        // getGroundY() vẫn chịu trách nhiệm xác định mặt sàn.
-        const verticalRatio =
-            Math.abs(normal.y) / normalLength;
+        const centers = [
+            y + Math.min(radius, height / 2),
+            y + height / 2,
+            y + Math.max(height - radius, height / 2),
+        ];
 
-        if (verticalRatio > 0.65) {
-            continue;
-        }
+        for (const triangle of this.triangles) {
+            const { a, b, c } = triangle;
 
-        // Kiểm tra khoảng cách thực tế từ thân nhân vật đến
-        // tam giác. Không phụ thuộc hướng của normal.
-        for (const center of centers) {
-            const closest = closestPointOnTriangle(
-                center,
-                a,
-                b,
-                c,
+            // Broad phase: loại triangle nằm ngoài player bounds.
+            if (
+                Math.max(a.x, b.x, c.x) < minX ||
+                Math.min(a.x, b.x, c.x) > maxX ||
+                Math.max(a.y, b.y, c.y) < minY ||
+                Math.min(a.y, b.y, c.y) > maxY ||
+                Math.max(a.z, b.z, c.z) < minZ ||
+                Math.min(a.z, b.z, c.z) > maxZ
+            ) {
+                continue;
+            }
+
+            const normal = triangleNormal(a, b, c);
+
+            const normalLength = Math.hypot(
+                normal.x,
+                normal.y,
+                normal.z,
             );
 
-            const dx = center.x - closest.x;
-            const dy = center.y - closest.y;
-            const dz = center.z - closest.z;
+            if (normalLength < 1e-8) continue;
 
-            const distanceSquared =
-                dx * dx + dy * dy + dz * dz;
-
+            // Bỏ mặt nằm ngang, chỉ kiểm tra mặt tường đứng.
             if (
-                distanceSquared <
-                collisionRadiusSquared
+                Math.abs(normal.y) / normalLength > 0.65
             ) {
-                // Có giao nhau với mặt tường hoặc bề mặt đứng.
-                // Từ chối vị trí đích để BattleRoom giữ vị trí cũ.
-                return false;
+                continue;
+            }
+
+            for (const centerY of centers) {
+                const closest = closestPointOnTriangle(
+                    { x, y: centerY, z },
+                    a,
+                    b,
+                    c,
+                );
+
+                const dx = x - closest.x;
+                const dy = centerY - closest.y;
+                const dz = z - closest.z;
+
+                const distanceSquared =
+                    dx * dx + dy * dy + dz * dz;
+
+                if (distanceSquared < radiusSquared) {
+                    return false;
+                }
             }
         }
-    }
 
-    return true;
-}
+        return true;
+    }
 }

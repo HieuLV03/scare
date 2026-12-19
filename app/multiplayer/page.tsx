@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-import client from "@/lib/colyseus";
+import client, {
+    gameServerUrl,
+} from "@/lib/colyseus";
 import { useMultiplayerStore } from "@/stores/multiplayer.store";
 
 import "./page.css";
@@ -45,17 +47,12 @@ type FoundRoom = {
 async function findRoomByCode(
     roomCode: string
 ): Promise<FoundRoom | undefined> {
-    const serverUrl = (
-        process.env.NEXT_PUBLIC_GAME_SERVER_URL ||
-        "http://localhost:2567"
-    )
-        .replace(/^wss:/, "https:")
-        .replace(/^ws:/, "http:")
-        .replace(/\/+$/, "");
-
     const response = await fetch(
-        `${serverUrl}/find-room/${encodeURIComponent(roomCode.trim())}`,
-        { cache: "no-store" }
+        `${gameServerUrl}/find-room/${encodeURIComponent(roomCode.trim())}`,
+        {
+            method: "GET",
+            cache: "no-store",
+        }
     );
 
     if (response.status === 404) {
@@ -70,7 +67,6 @@ async function findRoomByCode(
 
     return await response.json() as FoundRoom;
 }
-
     async function createRoom() {
     if (loading) return;
 
@@ -165,11 +161,6 @@ router.push(
 
         setRoom(room);
 
-        router.push(
-            `/lobby?room=${encodeURIComponent(room.roomId)}` +
-            `&session=${encodeURIComponent(room.sessionId)}` +
-            `&code=${encodeURIComponent(code)}`
-        );
     } catch (error) {
         console.error("[Scare] JOIN LOBBY ERROR", error);
 

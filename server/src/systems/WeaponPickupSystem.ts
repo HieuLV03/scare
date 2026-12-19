@@ -57,12 +57,12 @@ initialize(): void {
         })),
     );
 
-    if (markers.length === 0) {
-        console.error(
-            "[WEAPON] Không tìm thấy marker SPAWN_ trong hospital.glb.",
-        );
-        return;
-    }
+if (markers.length === 0) {
+    console.error(
+        "[WEAPON] Không có spawn point trong HOSPITAL_LAYOUT.spawns.",
+    );
+    return;
+}
 
     const weaponTypes = ["rifle", "shotgun", "pistol"];
 

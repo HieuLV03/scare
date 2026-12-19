@@ -206,35 +206,38 @@ useEffect(() => {
         <div className="scare-game">
             {/* 3D GAME */}
 
-            <Canvas
-                shadows
-                dpr={[1, 1.5]}
-                gl={{
-                    antialias: false,
-                }}
-            >
-                <PerspectiveCamera
-                    makeDefault
-                    position={[0, 4, 7]}
-                    fov={60}
-                />
+     
+<Canvas
+    shadows={false}
+    dpr={[0.75, 1.25]}
+    gl={{
+        antialias: false,
+        powerPreference: "high-performance",
+        alpha: false,
+        stencil: false,
+    }}
+>
+    <PerspectiveCamera
+        makeDefault
+        position={[0, 4, 7]}
+        fov={65}
+        near={0.1}
+        far={80}
+    />
 
-                <ambientLight intensity={1.5} />
+    {/* Ánh sáng môi trường */}
+    <ambientLight intensity={0.7} />
 
-                <directionalLight
-                    position={[10, 20, 10]}
-                    intensity={2}
-                    castShadow
-                />
+    <hemisphereLight
+        intensity={0.8}
+        color="#b5c7df"
+        groundColor="#25202a"
+    />
 
-                <hemisphereLight
-                    intensity={1}
-                    color="#87ceeb"
-                    groundColor="#4d7c0f"
-                />
+    {/* Map */}
+    <GameWorld mapId={mapId} />
+</Canvas>
 
-                <GameWorld mapId={mapId} />
-            </Canvas>
 
             {/* JUMPSCARE */}
 

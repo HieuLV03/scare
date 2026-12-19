@@ -1,7 +1,7 @@
 
 "use client";
 
-import HospitalModel from "./HospitalModel";
+import HospitalMap from "./hospital/HospitalMap";
 
 export type MapId = "hospital";
 
@@ -13,7 +13,7 @@ export default function MapRenderer({
     mapId = "hospital",
 }: MapRendererProps) {
     if (mapId === "hospital") {
-        return <HospitalModel />;
+        return <HospitalMap />;
     }
 
     return null;

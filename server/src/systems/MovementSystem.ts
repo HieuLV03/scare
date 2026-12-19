@@ -28,7 +28,7 @@ export class MovementSystem {
 
     private readonly maxMovePerMessage = 1.0;
     private readonly maxStep = 0.1;
-    private readonly playerRadius = 0.4;
+    private readonly playerRadius = 0.35;
     private readonly playerHeight = 1.8;
 
     constructor(options: MovementSystemOptions) {

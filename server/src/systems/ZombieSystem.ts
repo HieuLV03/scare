@@ -6,6 +6,10 @@ import {
 } from "../schema/BattleState.js";
 
 import type { HospitalCollision } from "../../../shared/maps/hospital-collision.js";
+
+import {
+    HOSPITAL_LAYOUT,
+} from "../../../shared/maps/hospital-layout.js";
 // ============================================================
 // CONFIG
 // ============================================================
@@ -82,76 +86,96 @@ export class ZombieSystem {
     // RANDOM SPAWN
     // ========================================================
 
-    private getSpawnPosition(): Position {
-        const collision = this.context.hospitalCollision;
-        const spawnPoints = collision.getSpawnPoints();
+private getSpawnPosition(): Position {
+    const collision = this.context.hospitalCollision;
 
-        if (spawnPoints.length === 0) {
-            throw new Error(
-                "[ZOMBIE] Hospital GLB has no SPAWN_ markers.",
-            );
-        }
+    // Lấy trực tiếp 4 vị trí từ cấu hình map procedural.
+    const spawnPoints = HOSPITAL_LAYOUT.spawns;
 
-        // Thử tìm vị trí gần spawn marker nhưng không trùng
-        // hoàn toàn với điểm spawn của người chơi.
-        for (let attempt = 0; attempt < SPAWN_ATTEMPTS; attempt++) {
-            const marker =
-                spawnPoints[
-                    Math.floor(Math.random() * spawnPoints.length)
-                ];
+    if (spawnPoints.length === 0) {
+        throw new Error(
+            "[ZOMBIE] Không có spawn point trong HOSPITAL_LAYOUT.",
+        );
+    }
 
-            const angle = Math.random() * Math.PI * 2;
-            const distance = 2 + Math.random() * 5;
-
-            const position: Position = {
-                x: marker.position.x + Math.cos(angle) * distance,
-                y: marker.position.y,
-                z: marker.position.z + Math.sin(angle) * distance,
-            };
-
-            const blocked = !collision.canMoveTo(
-                position.x,
-                position.z,
-                ZOMBIE_COLLISION_RADIUS,
-                position.y,
-                ZOMBIE_HEIGHT,
-            );
-
-            if (blocked) continue;
-
-            // Không spawn zombie chồng lên người chơi.
-            let overlapsPlayer = false;
-
-            this.context.state.players.forEach((player) => {
-                if (!player.alive) return;
-
-                if (
-                    distanceXZ(
-                        position.x,
-                        position.z,
-                        player.x,
-                        player.z,
-                    ) < 2
-                ) {
-                    overlapsPlayer = true;
-                }
-            });
-
-            if (!overlapsPlayer) {
-                return position;
-            }
-        }
-
-        // Fallback: dùng marker trực tiếp nếu không tìm được
-        // vị trí offset hợp lệ. Nên tạo thêm marker trong GLB.
-        const fallback =
+    // Thử tìm vị trí hợp lệ xung quanh các spawn point.
+    for (let attempt = 0; attempt < SPAWN_ATTEMPTS; attempt++) {
+        const marker =
             spawnPoints[
                 Math.floor(Math.random() * spawnPoints.length)
             ];
 
-        return { ...fallback.position };
+        const angle = Math.random() * Math.PI * 2;
+        const distance = 2 + Math.random() * 5;
+
+        const position: Position = {
+            x: marker.position.x + Math.cos(angle) * distance,
+            y: marker.position.y,
+            z: marker.position.z + Math.sin(angle) * distance,
+        };
+
+        // Kiểm tra va chạm bằng collision procedural.
+        const blocked = !collision.canMoveTo(
+            position.x,
+            position.z,
+            ZOMBIE_COLLISION_RADIUS,
+            position.y,
+            ZOMBIE_HEIGHT,
+        );
+
+        if (blocked) continue;
+
+        // Không spawn zombie quá gần người chơi.
+        let overlapsPlayer = false;
+
+        this.context.state.players.forEach((player) => {
+            if (!player.alive) return;
+
+            if (
+                distanceXZ(
+                    position.x,
+                    position.z,
+                    player.x,
+                    player.z,
+                ) < 2
+            ) {
+                overlapsPlayer = true;
+            }
+        });
+
+        if (!overlapsPlayer) {
+            return position;
+        }
     }
 
+    // Fallback: chọn spawn point hợp lệ trực tiếp từ layout.
+    const validFallbacks = spawnPoints.filter((spawn) =>
+        collision.canMoveTo(
+            spawn.position.x,
+            spawn.position.z,
+            ZOMBIE_COLLISION_RADIUS,
+            spawn.position.y,
+            ZOMBIE_HEIGHT,
+        ),
+    );
+
+    if (validFallbacks.length === 0) {
+        throw new Error(
+            "[ZOMBIE] Không tìm được vị trí spawn hợp lệ trên procedural map.",
+        );
+    }
+
+    const fallback =
+        validFallbacks[
+            Math.floor(Math.random() * validFallbacks.length)
+        ];
+
+    return {
+        x: fallback.position.x,
+        y: fallback.position.y,
+        z: fallback.position.z,
+    };
+}
     // ========================================================
     // INITIALIZE
     // ========================================================
