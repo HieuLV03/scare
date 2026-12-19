@@ -2,25 +2,25 @@
 "use client";
 
 import type { PlayerAppearance } from "./types";
-
-import { useRunStore } from "@/stores/run.store";
 import { usePunchStore } from "@/stores/punch.store";
-import { useCrouchStore } from "@/stores/crouch.store";
-import { useJumpStore } from "@/stores/jump.store";
+import type { RefObject } from "react";
+import type { Bone } from "three";
 
 import Character3D from "./Character3D";
 import { DEFAULT_APPEARANCE } from "./player.config";
-import { Text } from "@react-three/drei";
 
 // ============================================================
 // TYPES
 // ============================================================
+
 type Props = {
     position?: [number, number, number];
     rotation?: number;
     hp?: number;
-
+headRef?: RefObject<Bone | null>;
     appearance?: PlayerAppearance;
+    firstPerson?: boolean; // THÊM DÒNG NÀY
+
     moving?: boolean;
     movingBackward?: boolean;
     aiming?: boolean;
@@ -29,8 +29,7 @@ type Props = {
 
     jumpTrigger?: number;
     punchTrigger?: number;
-        punchHeld?: boolean; // Thêm dòng này
-
+    punchHeld?: boolean;
     hitTrigger?: number;
     weaponType?: string;
 };
@@ -38,23 +37,25 @@ type Props = {
 // ============================================================
 // PLAYER
 // ============================================================
+
 export default function Player({
     position = [0, 0, 0],
     rotation = 0,
-        hp = 100,
+    hp = 100,
     appearance = DEFAULT_APPEARANCE,
+        firstPerson = false, // THÊM DÒNG NÀY
+
     moving = false,
     movingBackward = false,
     running = false,
     crouching = false,
     jumpTrigger = 0,
-        punchHeld = false, // Thêm dòng này
-
+    punchHeld = false,
+    headRef,
     weaponType = "",
     aiming = false,
     punchTrigger: remotePunchTrigger,
-        hitTrigger = 0,
-
+    hitTrigger = 0,
 }: Props) {
     const localPunchTrigger = usePunchStore(
         (state) => state.punchTrigger,
@@ -67,6 +68,9 @@ export default function Player({
         <group position={position}>
             <group rotation={[0, rotation, 0]}>
                 <Character3D
+                        headRef={headRef}
+    firstPerson={firstPerson} // THÊM DÒNG NÀY
+
                     hp={hp}
                     moving={moving}
                     movingBackward={movingBackward}
@@ -75,9 +79,8 @@ export default function Player({
                     aiming={aiming}
                     jumpTrigger={jumpTrigger}
                     punchTrigger={punchTrigger}
-                        punchHeld={punchHeld}
-                        hitTrigger={hitTrigger}
-
+                    punchHeld={punchHeld}
+                    hitTrigger={hitTrigger}
                     weaponType={weaponType}
                 />
             </group>

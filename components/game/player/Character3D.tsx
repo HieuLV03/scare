@@ -82,6 +82,9 @@ const COLORS = {
 // TYPES
 // ============================================================
 type Props = {
+    headRef?: RefObject<Bone | null>;
+    firstPerson?: boolean;
+
     moving?: boolean;
     movingBackward?: boolean;
     running?: boolean;
@@ -102,6 +105,8 @@ type SegmentProps = {
     material: MeshStandardMaterial;
     radius: number;
     depthRatio?: number;
+    startInset?: number;
+    endInset?: number;
 };
 type AccessoryProps = {
     root: Object3D;
@@ -150,6 +155,7 @@ function findBone(
 // ============================================================
 // CLOTHING SEGMENT
 // ============================================================
+
 function ClothingSegment({
     root,
     start,
@@ -157,28 +163,36 @@ function ClothingSegment({
     material,
     radius,
     depthRatio = 0.85,
+    startInset = 0,
+    endInset = 0,
 }: SegmentProps) {
     const meshRef = useRef<Mesh>(null);
+
     const geometry = useMemo(
         () => new CapsuleGeometry(1, 1, 4, 12),
         [],
     );
+
     const startPosition = useMemo(
         () => new Vector3(),
         [],
     );
+
     const endPosition = useMemo(
         () => new Vector3(),
         [],
     );
+
     const direction = useMemo(
         () => new Vector3(),
         [],
     );
+
     const midpoint = useMemo(
         () => new Vector3(),
         [],
     );
+
     const up = useMemo(
         () => new Vector3(0, 1, 0),
         [],
@@ -186,7 +200,9 @@ function ClothingSegment({
 
     useFrame(() => {
         const mesh = meshRef.current;
+
         if (!mesh || !start || !end) return;
+
         root.updateMatrixWorld(true);
 
         start.getWorldPosition(startPosition);
@@ -199,9 +215,32 @@ function ClothingSegment({
             endPosition,
             startPosition,
         );
+
         const length = direction.length();
 
         if (length < 0.0000001) {
+            mesh.visible = false;
+            return;
+        }
+
+        direction.normalize();
+
+        // Thu ngắn hai đầu capsule để tránh lấn vào khớp.
+        startPosition.addScaledVector(
+            direction,
+            startInset,
+        );
+
+        endPosition.addScaledVector(
+            direction,
+            -endInset,
+        );
+
+        const adjustedLength = startPosition.distanceTo(
+            endPosition,
+        );
+
+        if (adjustedLength < 0.0000001) {
             mesh.visible = false;
             return;
         }
@@ -214,7 +253,10 @@ function ClothingSegment({
 
         mesh.position.copy(midpoint);
 
-        direction.normalize();
+        direction.subVectors(
+            endPosition,
+            startPosition,
+        ).normalize();
 
         mesh.quaternion.setFromUnitVectors(
             up,
@@ -223,7 +265,7 @@ function ClothingSegment({
 
         mesh.scale.set(
             radius,
-            length / 3,
+            adjustedLength / 3,
             radius * depthRatio,
         );
     });
@@ -244,7 +286,6 @@ function ClothingSegment({
         />
     );
 }
-
 // ============================================================
 // CLOTHING ACCESSORY
 // ============================================================
@@ -312,8 +353,10 @@ function ClothingAccessory({
 
 function CharacterClothing({
     root,
+    firstPerson,
 }: {
     root: Object3D;
+    firstPerson: boolean;
 }) {
     const dimensions = useMemo(() => {
         root.updateMatrixWorld(true);
@@ -416,30 +459,33 @@ function CharacterClothing({
 
     return (
         <group>
-            <ClothingSegment
-                root={root}
-                start={bones.hips}
-                end={bones.neck}
-                material={materials.hoodie}
-                radius={d.torsoRadius}
-                depthRatio={0.75}
-            />
+      <ClothingSegment
+    root={root}
+    start={bones.hips}
+    end={bones.neck}
+    material={materials.hoodie}
+    radius={d.torsoRadius}
+    depthRatio={0.75}
+    endInset={d.torsoRadius * 1.5}
+/>
 
-            <ClothingSegment
-                root={root}
-                start={bones.leftArm}
-                end={bones.leftForeArm}
-                material={materials.sleeves}
-                radius={d.armRadius}
-            />
+       <ClothingSegment
+    root={root}
+    start={bones.leftArm}
+    end={bones.leftForeArm}
+    material={materials.sleeves}
+    radius={d.armRadius}
+    startInset={d.armRadius * 1.5}
+/>
 
-            <ClothingSegment
-                root={root}
-                start={bones.rightArm}
-                end={bones.rightForeArm}
-                material={materials.sleeves}
-                radius={d.armRadius}
-            />
+<ClothingSegment
+    root={root}
+    start={bones.rightArm}
+    end={bones.rightForeArm}
+    material={materials.sleeves}
+    radius={d.armRadius}
+    startInset={d.armRadius * 1.5}
+/>
 
             <ClothingSegment
                 root={root}
@@ -527,21 +573,23 @@ function CharacterClothing({
                 ]}
             />
 
-            <ClothingAccessory
-                root={root}
-                bone={bones.neck}
-                material={materials.hood}
-                scale={[
-                    d.hoodRadius,
-                    d.hoodRadius,
-                    d.hoodRadius * 0.8,
-                ]}
-                offset={[
-                    0,
-                    d.hoodRadius * 0.2,
-                    -d.hoodRadius * 0.5,
-                ]}
-            />
+        {!firstPerson && (
+    <ClothingAccessory
+        root={root}
+        bone={bones.neck}
+        material={materials.hood}
+        scale={[
+            d.hoodRadius,
+            d.hoodRadius,
+            d.hoodRadius * 0.8,
+        ]}
+        offset={[
+            0,
+            d.hoodRadius * 0.2,
+            -d.hoodRadius * 0.5,
+        ]}
+    />
+)}
         </group>
     );
 }
@@ -639,8 +687,10 @@ function HeldWeapon({
 // CHARACTER
 // ============================================================
 
-
 export default function Character3D({
+    headRef,
+    firstPerson = false,
+
     moving = false,
     movingBackward = false,
     running = false,
@@ -660,6 +710,94 @@ export default function Character3D({
         () => SkeletonUtils.clone(scene),
         [scene],
     );
+const headBone = useMemo(
+    () =>
+        findBone(clonedScene, [
+            "mixamorigHead",
+            "mixamorig:Head",
+            "Head",
+        ]),
+    [clonedScene],
+);
+
+// ============================================================
+// FIRST PERSON: ẨN ĐẦU NHÂN VẬT BẰNG CÁCH THU NHỎ HEAD BONE
+// ============================================================
+
+const originalHeadScaleRef = useRef<Vector3 | null>(null);
+
+useEffect(() => {
+    if (!headBone) {
+        console.warn("[FPS] Không tìm thấy Head bone!");
+        return;
+    }
+
+    // Lưu kích thước ban đầu một lần.
+    if (!originalHeadScaleRef.current) {
+        originalHeadScaleRef.current = headBone.scale.clone();
+    }
+
+    if (firstPerson) {
+        // Thu nhỏ đầu để camera không nhìn xuyên qua đầu.
+        headBone.scale.set(0.001, 0.001, 0.001);
+
+        console.log("[FPS] Đã thu nhỏ đầu:", headBone.name);
+    } else {
+        // Khôi phục kích thước đầu khi chuyển về góc nhìn thứ ba.
+        headBone.scale.copy(originalHeadScaleRef.current);
+
+        console.log("[FPS] Đã khôi phục đầu:", headBone.name);
+    }
+
+    return () => {
+        // Đảm bảo không để nhân vật bị mất đầu khi unmount.
+        if (originalHeadScaleRef.current) {
+            headBone.scale.copy(originalHeadScaleRef.current);
+        }
+    };
+}, [headBone, firstPerson]);
+
+useEffect(() => {
+    clonedScene.traverse((object) => {
+        if ((object as Mesh).isMesh) {
+            const mesh = object as Mesh;
+
+            console.log("[FPS MESH CHECK]", {
+                name: mesh.name,
+                parent: mesh.parent?.name,
+                type: mesh.type,
+                skinned: (mesh as any).isSkinnedMesh ?? false,
+            });
+        }
+    });
+}, [clonedScene]);
+
+useEffect(() => {
+    clonedScene.traverse((object) => {
+        if ((object as Bone).isBone) {
+            console.log("[FPS BONE CHECK]", object.name);
+        }
+    });
+}, [clonedScene]);
+useEffect(() => {
+    if (!headRef) return;
+
+    headRef.current = headBone;
+
+    console.log(
+        "[FIRST PERSON] Head bone:",
+        headBone?.name ?? "NOT FOUND",
+    );
+
+    return () => {
+        if (headRef.current === headBone) {
+            headRef.current = null;
+        }
+    };
+}, [headBone, headRef]);
+// ============================================================
+// FIRST PERSON: ẨN MESH ĐẦU
+// ============================================================
 
     const leftHandGripTargetRef = useRef<Object3D | null>(null);
 const leftHandTargetRef = useRef<Object3D | null>(null);
@@ -1591,14 +1729,15 @@ useEffect(() => {
 // RENDER
 // ========================================================
 
-
 return (
     <group scale={MODEL_SCALE}>
         <primitive object={clonedScene} />
 
-        <CharacterClothing root={clonedScene} />
+        <CharacterClothing
+            root={clonedScene}
+            firstPerson={firstPerson}
+        />
 
-        {/* Bước 1: Gắn súng vào tay phải và đăng ký điểm grip. */}
         <HeldWeapon
             root={clonedScene}
             weaponType={weaponType}
@@ -1606,10 +1745,6 @@ return (
             aiming={aiming}
             leftHandGripTargetRef={leftHandGripTargetRef}
         />
-
-        {/* Bước 2: Sau khi có target trên súng, IK đưa tay trái đến đó. */}
-
-     
     </group>
 );
 
