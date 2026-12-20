@@ -131,6 +131,10 @@ useEffect(() => {
     // ROOM EVENTS: MAP
     // ========================================================
 
+// ========================================================
+// ROOM EVENTS: MAP
+// ========================================================
+
 useEffect(() => {
     if (!room) {
         setMapId("hospital");
@@ -140,16 +144,25 @@ useEffect(() => {
     const updateMapId = () => {
         const serverMapId = room.state?.mapId;
 
+        console.log("[MAP DEBUG]", {
+            stateExists: !!room.state,
+            serverMapId,
+        });
+
         if (serverMapId === "hospital") {
             setMapId("hospital");
+        } else {
+            console.warn(
+                "[MAP DEBUG] Server mapId chưa hợp lệ:",
+                serverMapId,
+            );
         }
     };
 
     updateMapId();
 
-    room.onStateChange(() => {
-        updateMapId();
-    });
+    room.onStateChange(updateMapId);
+
 }, [room]);
     // ========================================================
     // LEAVE GAME
@@ -206,7 +219,7 @@ useEffect(() => {
         <div className="scare-game">
             {/* 3D GAME */}
 
-     
+
 <Canvas
     shadows={false}
     dpr={[0.75, 1.25]}
@@ -225,18 +238,28 @@ useEffect(() => {
         far={80}
     />
 
-    {/* Ánh sáng môi trường */}
-    <ambientLight intensity={0.7} />
-
-    <hemisphereLight
-        intensity={0.8}
-        color="#b5c7df"
-        groundColor="#25202a"
+    {/* Ánh sáng nền trắng trung tính */}
+    <ambientLight
+        intensity={0.65}
+        color="#ffffff"
     />
 
-    {/* Map */}
+    <hemisphereLight
+        color="#ffffff"
+        groundColor="#888888"
+        intensity={0.7}
+    />
+
+    <directionalLight
+        position={[0, 8, 5]}
+        intensity={0.4}
+        color="#ffffff"
+    />
+
+    {/* Toàn bộ thế giới game */}
     <GameWorld mapId={mapId} />
 </Canvas>
+
 
 
             {/* JUMPSCARE */}

@@ -22,6 +22,9 @@ import { useAimingStore } from "@/stores/aiming.store";
 import { getStateCallbacks } from "@colyseus/sdk";
 import { useMultiplayerStore } from "@/stores/multiplayer.store";
 import { useCrosshairStore } from "@/stores/crosshair.store";
+import {
+    HOSPITAL_DOORS,
+} from "@/shared/maps/hospital-layout";
 // ============================================================
 // TYPES
 // ============================================================
@@ -598,8 +601,9 @@ const nextWeapon =
         };
     }, [room]);
 
+
 // ============================================================
-// DETECT NEARBY DOOR
+// DETECT DOOR USING CAMERA CROSSHAIR
 // ============================================================
 
 useEffect(() => {
@@ -618,13 +622,9 @@ useEffect(() => {
         const players = state?.players;
         const doors = state?.doors;
 
-        if (!players || !doors) {
-            setNearbyDoor(null);
-            return;
-        }
-
-        // Chỉ hiển thị cửa trên map zombie-house.
-        if (state.mapId !== "zombie-house") {
+        // Chỉ bắt buộc phải có players.
+        // Không bắt buộc doors phải có dữ liệu trên server.
+        if (!players) {
             setNearbyDoor(null);
             return;
         }
@@ -636,51 +636,213 @@ useEffect(() => {
             return;
         }
 
-        const playerX = Number(player.x ?? 0);
-        const playerZ = Number(player.z ?? 0);
+        // ====================================================
+        // HOSPITAL
+        // ====================================================
 
-        const cellSize = 2;
-        const mapWidth = 31;
-        const mapHeight = 31;
+        if (state.mapId === "hospital") {
+            const aim = useAimStore.getState();
 
-        let nearest: NearbyDoor | null = null;
+            const origin = aim.origin;
+            const direction = aim.direction;
 
-        doors.forEach((door: any, key: string) => {
-            if (!door) return;
+            if (!origin || !direction) {
+                setNearbyDoor(null);
+                return;
+            }
 
-            const doorX =
-                (Number(door.cellX) - Math.floor(mapWidth / 2)) *
-                cellSize;
+            const ox = Number(origin.x);
+            const oy = Number(origin.y);
+            const oz = Number(origin.z);
 
-            const doorZ =
-                (Number(door.cellZ) - Math.floor(mapHeight / 2)) *
-                cellSize;
-
-            const distance = Math.hypot(
-                playerX - doorX,
-                playerZ - doorZ,
-            );
+            const dx = Number(direction.x);
+            const dy = Number(direction.y);
+            const dz = Number(direction.z);
 
             if (
-                distance <= 2.3 &&
-                (!nearest || distance < nearest.distance)
+                ![
+                    ox, oy, oz,
+                    dx, dy, dz,
+                ].every(Number.isFinite)
             ) {
+                setNearbyDoor(null);
+                return;
+            }
+
+            const directionLength = Math.hypot(
+                dx,
+                dy,
+                dz,
+            );
+
+            if (directionLength < 0.0001) {
+                setNearbyDoor(null);
+                return;
+            }
+
+            const rayX = dx / directionLength;
+            const rayY = dy / directionLength;
+            const rayZ = dz / directionLength;
+
+            const playerX = Number(player.x ?? 0);
+            const playerZ = Number(player.z ?? 0);
+
+            let nearest: NearbyDoor | null = null;
+            let nearestRayDistance = Infinity;
+
+            for (const config of HOSPITAL_DOORS) {
+
+                // Đọc trạng thái server nếu có.
+                // Nếu chưa có DoorState thì mặc định đóng.
+        const doorState = doors?.get(config.id);
+
+const isOpen = doorState?.open === true;
+
+                // Khoảng cách từ người chơi đến cửa.
+                const playerDistance = Math.hypot(
+                    playerX - config.x,
+                    playerZ - config.z,
+                );
+
+                if (playerDistance > 2.5) continue;
+
+                // Pháp tuyến mặt phẳng cửa.
+                const sin = Math.sin(config.rotation);
+                const cos = Math.cos(config.rotation);
+
+                const normalX = sin;
+                const normalZ = cos;
+
+                // Giao giữa tia camera và mặt phẳng cửa.
+                const denominator =
+                    rayX * normalX +
+                    rayZ * normalZ;
+
+                if (Math.abs(denominator) < 0.0001) {
+                    continue;
+                }
+
+                const toDoorX = config.x - ox;
+                const toDoorZ = config.z - oz;
+
+                const rayDistance =
+                    (
+                        toDoorX * normalX +
+                        toDoorZ * normalZ
+                    ) / denominator;
+
+                if (
+                    rayDistance < 0 ||
+                    rayDistance > 3.5 ||
+                    rayDistance >= nearestRayDistance
+                ) {
+                    continue;
+                }
+
+                const hitX = ox + rayX * rayDistance;
+                const hitY = oy + rayY * rayDistance;
+                const hitZ = oz + rayZ * rayDistance;
+
+                // Chuyển điểm giao sang tọa độ local cửa.
+                const offsetX = hitX - config.x;
+                const offsetZ = hitZ - config.z;
+
+                const localX =
+                    cos * offsetX -
+                    sin * offsetZ;
+
+                // Kiểm tra nằm trong chiều rộng cửa.
+                if (
+                    Math.abs(localX) >
+                    config.width / 2
+                ) {
+                    continue;
+                }
+
+                // Kiểm tra chiều cao cửa.
+                if (
+                    hitY < config.y ||
+                    hitY > config.y + config.height
+                ) {
+                    continue;
+                }
+
+                nearestRayDistance = rayDistance;
+
                 nearest = {
-                    id: String(door.id || key),
-                    open: Boolean(door.open),
-                    distance,
+                    id: config.id,
+                    open: isOpen,
+                    distance: playerDistance,
                 };
             }
-        });
 
-        setNearbyDoor(nearest);
+            setNearbyDoor(nearest);
+            return;
+        }
+
+        // ====================================================
+        // ZOMBIE HOUSE
+        // ====================================================
+
+        if (state.mapId === "zombie-house") {
+            if (!doors) {
+                setNearbyDoor(null);
+                return;
+            }
+
+            const playerX = Number(player.x ?? 0);
+            const playerZ = Number(player.z ?? 0);
+
+            const cellSize = 2;
+            const mapWidth = 31;
+            const mapHeight = 31;
+
+            let nearest: NearbyDoor | null = null;
+
+            doors.forEach((door: any, key: string) => {
+                if (!door) return;
+
+                const doorX =
+                    (
+                        Number(door.cellX) -
+                        Math.floor(mapWidth / 2)
+                    ) * cellSize;
+
+                const doorZ =
+                    (
+                        Number(door.cellZ) -
+                        Math.floor(mapHeight / 2)
+                    ) * cellSize;
+
+                const distance = Math.hypot(
+                    playerX - doorX,
+                    playerZ - doorZ,
+                );
+
+                if (
+                    distance <= 2.3 &&
+                    (!nearest || distance < nearest.distance)
+                ) {
+                    nearest = {
+                        id: String(door.id || key),
+                        open: Boolean(door.open),
+                        distance,
+                    };
+                }
+            });
+
+            setNearbyDoor(nearest);
+            return;
+        }
+
+        setNearbyDoor(null);
     };
 
     updateNearbyDoor();
 
     const intervalId = window.setInterval(
         updateNearbyDoor,
-        100,
+        50,
     );
 
     return () => {
@@ -689,31 +851,78 @@ useEffect(() => {
     };
 }, [room]);
 
+
     // ========================================================
     // INTERACT WITH DOOR
     // ========================================================
 
-    const handleInteractDoor = () => {
-        if (!room || !nearbyDoor || isInteractingDoor) {
-            return;
-        }
 
-        setIsInteractingDoor(true);
+const handleInteractDoor = () => {
+    console.log("[DOOR CLIENT] BUTTON CLICKED", {
+        nearbyDoor,
+        isInteractingDoor,
+        hasRoom: Boolean(room),
+        roomId: room?.roomId,
+        sessionId: room?.sessionId,
+    });
 
-        // Server sẽ xác minh khoảng cách và đổi trạng thái cửa.
+    if (!room || !nearbyDoor || isInteractingDoor) {
+        console.log("[DOOR CLIENT] Cannot interact");
+        return;
+    }
+
+    setIsInteractingDoor(true);
+
+    console.log("[DOOR CLIENT] SENDING interactDoor", {
+        doorId: nearbyDoor.id,
+        roomId: room.roomId,
+        sessionId: room.sessionId,
+    });
+
+    try {
         room.send("interactDoor", {
             doorId: nearbyDoor.id,
         });
+    } catch (error) {
+        console.error("[DOOR CLIENT] SEND ERROR", error);
+        setIsInteractingDoor(false);
+        return;
+    }
 
-        // Chống bấm liên tục; trạng thái thực tế vẫn do server quản lý.
-        window.setTimeout(() => {
-            setIsInteractingDoor(false);
-        }, 500);
-    };
+    window.setTimeout(() => {
+        setIsInteractingDoor(false);
+    }, 2000);
+};
+
 
     // ========================================================
     // DETECT NEARBY WEAPON
     // ========================================================
+
+useEffect(() => {
+    if (!room) return;
+
+    const removeResultListener = room.onMessage(
+        "doorInteractResult",
+        (message: any) => {
+            console.log("[DOOR CLIENT] Server response", message);
+
+            setIsInteractingDoor(false);
+        },
+    );
+
+    const removeChangedListener = room.onMessage(
+        "doorStateChanged",
+        (message: any) => {
+            console.log("[DOOR CLIENT] Door state changed", message);
+        },
+    );
+
+    return () => {
+        removeResultListener();
+        removeChangedListener();
+    };
+}, [room]);
 
 useEffect(() => {
     let active = true;
@@ -1091,9 +1300,9 @@ const hasRifle =
             {nearbyDoor && (
             <div className="game-hud__door-position">
                     <div className="game-hud__door-label">
-                        {nearbyDoor.open
-                            ? "CỬA ĐANG MỞ"
-                            : "CÓ CỬA Ở GẦN"}
+                      {nearbyDoor.open
+    ? "ĐANG NHÌN VÀO CỬA MỞ"
+    : "ĐANG NHÌN VÀO CỬA ĐÓNG"}
                     </div>
 
                     <button

@@ -7,13 +7,17 @@ import {
 
 import {
     HospitalCollision,
-} from "../../../shared/maps/hospital-collision.js";
+} from "../../../shared/maps/hospital-collision/index.js";
 
 import {
     BattleState,
     PlayerState,
+    DoorState,
 } from "../schema/BattleState.js";
 
+import {
+    HOSPITAL_DOORS,
+} from "../../../shared/maps/hospital-layout.js";
 import {
     ZombieSystem,
 } from "../systems/ZombieSystem.js";
@@ -63,7 +67,6 @@ function generateRoomCode(): string {
 
 export class BattleRoom extends Room<BattleRoomOptions> {
     maxClients = 10;
-
     state = new BattleState();
 
     private hostSessionId: string | null = null;
@@ -85,18 +88,57 @@ export class BattleRoom extends Room<BattleRoomOptions> {
     async onCreate(options: BattleRoomOptions): Promise<void> {
         console.log("[BattleRoom] Creating room...");
 
-        this.mapId = isMapId(options.mapId)
-            ? options.mapId
-            : "hospital";
+      this.mapId = isMapId(options.mapId)
+    ? options.mapId
+    : "hospital";
 
-     this.state.gameOver = false;
+// Đồng bộ mapId vào schema để client nhận được.
+this.state.mapId = this.mapId;
+
+this.state.gameOver = false;
 this.state.roomStatus = "waiting";
 this.state.hostId = "";
 this.state.timeRemaining = MATCH_DURATION;
+        
         // Load collision exactly once.
         this.hospitalCollision = await HospitalCollision.load();
 
         const collision = this.hospitalCollision;
+
+        // ============================================================
+// KHỞI TẠO TRẠNG THÁI CỬA BỆNH VIỆN
+// ============================================================
+
+if (this.mapId === "hospital") {
+    for (const config of HOSPITAL_DOORS) {
+        const door = new DoorState();
+
+        door.id = config.id;
+
+        door.x = config.x;
+        door.y = config.y;
+        door.z = config.z;
+
+        door.open = false;
+
+        // Các trường phục vụ tương thích schema bản đồ cũ.
+        door.cellX = 0;
+        door.cellZ = 0;
+        door.axis = "x";
+        door.floor = 0;
+
+        this.state.doors.set(door.id, door);
+    }
+
+console.log("[DOOR SERVER DEBUG]", {
+    roomId: this.roomId,
+    mapId: this.state.mapId,
+    configCount: HOSPITAL_DOORS.length,
+    schemaCount: this.state.doors.size,
+    keys: Array.from(this.state.doors.keys()),
+    stateIsBattleState: this.state instanceof BattleState,
+});
+}
 
         console.log("[BattleRoom] Map:", this.mapId);
 
@@ -273,7 +315,19 @@ this.clock.setInterval(() => {
         this.matchTimer = null;
     }
 }, 1000);
-
+console.log("[DOOR FINAL SERVER DEBUG]", {
+    roomId: this.roomId,
+    doorCount: this.state.doors.size,
+    doors: Array.from(this.state.doors.entries()).map(
+        ([id, door]) => ({
+            id,
+            open: door.open,
+            x: door.x,
+            y: door.y,
+            z: door.z,
+        }),
+    ),
+});
         console.log(
             "[BattleRoom] Ready:",
             roomCode,
@@ -283,6 +337,157 @@ this.clock.setInterval(() => {
     }
 
     private registerMessages(): void {
+
+
+    // ============================================================
+    // INTERACT WITH HOSPITAL DOOR
+    // ============================================================
+
+
+this.onMessage(
+    "interactDoor",
+    (client, message: { doorId?: string }) => {
+        const doorId = String(message?.doorId ?? "");
+
+        const reject = (reason: string, extra = {}) => {
+            console.warn("[DOOR SERVER] REJECT", {
+                sessionId: client.sessionId,
+                doorId,
+                reason,
+                ...extra,
+            });
+
+            client.send("doorInteractResult", {
+                success: false,
+                doorId,
+                reason,
+                ...extra,
+            });
+        };
+
+        console.log("[DOOR SERVER] REQUEST RECEIVED", {
+            sessionId: client.sessionId,
+            doorId,
+            mapId: this.mapId,
+            gameOver: this.state.gameOver,
+            doorCount: this.state.doors.size,
+            collisionReady: Boolean(this.hospitalCollision),
+        });
+
+        if (this.mapId !== "hospital") {
+            reject("not_hospital");
+            return;
+        }
+
+        if (this.state.gameOver) {
+            reject("game_over");
+            return;
+        }
+
+        const config = HOSPITAL_DOORS.find(
+            item => item.id === doorId,
+        );
+
+        if (!config) {
+            reject("invalid_door_id");
+            return;
+        }
+
+        const player = this.state.players.get(
+            client.sessionId,
+        );
+
+        if (!player || !player.alive) {
+            reject("invalid_player", {
+                found: Boolean(player),
+                alive: player?.alive,
+            });
+            return;
+        }
+
+        const door = this.state.doors.get(doorId);
+
+        if (!door) {
+            reject("schema_door_missing", {
+                keys: Array.from(this.state.doors.keys()),
+            });
+            return;
+        }
+
+        const distance = Math.hypot(
+            Number(player.x) - config.x,
+            Number(player.z) - config.z,
+        );
+
+        console.log("[DOOR SERVER] VALIDATION", {
+            playerPosition: {
+                x: player.x,
+                y: player.y,
+                z: player.z,
+            },
+            doorPosition: {
+                x: config.x,
+                y: config.y,
+                z: config.z,
+            },
+            distance,
+            currentOpen: door.open,
+        });
+
+        if (distance > 2.5) {
+            reject("too_far", { distance });
+            return;
+        }
+
+        if (!this.hospitalCollision) {
+            reject("collision_unavailable");
+            return;
+        }
+
+        const nextOpen = !door.open;
+
+        const collisionUpdated =
+            this.hospitalCollision.setDoorOpen(
+                doorId,
+                nextOpen,
+            );
+
+        console.log("[DOOR SERVER] COLLISION RESULT", {
+            doorId,
+            nextOpen,
+            collisionUpdated,
+        });
+
+        if (!collisionUpdated) {
+            reject("collision_update_failed");
+            return;
+        }
+
+        // Cập nhật trạng thái Schema.
+        door.open = nextOpen;
+
+        console.log("[DOOR SERVER] SUCCESS", {
+            doorId,
+            open: door.open,
+            schemaOpen: this.state.doors.get(doorId)?.open,
+        });
+
+        this.broadcast("doorStateChanged", {
+            doorId,
+            open: door.open,
+        });
+
+        client.send("doorInteractResult", {
+            success: true,
+            doorId,
+            open: door.open,
+        });
+    },
+);
+
+    // Giữ nguyên các handler startGame, aiming,
+    // crouch, jump, pickupWeapon, attack, move...
+
 this.onMessage("startGame", (client) => {
     // Chỉ chủ phòng mới được bắt đầu.
     if (client.sessionId !== this.hostSessionId) {
@@ -468,13 +673,21 @@ player.equippedSlot = slot;
             );
         }
 
-        this.spawnSystem.initializePlayer(
-            player,
-            client.sessionId,
-        );
+ this.spawnSystem.initializePlayer(
+    player,
+    client.sessionId,
+);
 
-        this.state.players.set(client.sessionId, player);
+console.log("[SPAWN DEBUG] Server assigned position:", {
+    sessionId: client.sessionId,
+    mapId: this.mapId,
+    x: player.x,
+    y: player.y,
+    z: player.z,
+    alive: player.alive,
+});
 
+this.state.players.set(client.sessionId, player);
         this.broadcast("hostChanged", {
             hostId: this.hostSessionId,
         });

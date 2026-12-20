@@ -6,14 +6,24 @@ import {
 
 import {
     HospitalCollision,
-    type HospitalSpawnPoint,
-    type Vec3,
-} from "../../../shared/maps/hospital-collision.js";
+} from "../../../shared/maps/hospital-collision/index.js";
+import {
+    HOSPITAL_LAYOUT,
+} from "../../../shared/maps/hospital-layout.js";
 
 const MAX_HP = 100;
-const MIN_SPAWN_DISTANCE = 4;
-const SPAWN_MAX_DROP = 8;
+const MIN_SPAWN_DISTANCE = 1.8;
 
+const PLAYER_RADIUS = 0.35;
+const PLAYER_HEIGHT = 1.8;
+
+// Tìm mặt sàn phía dưới vị trí spawn.
+const GROUND_SEARCH_HEIGHT = 12;
+
+// Đặt nhân vật hơi cao hơn mặt sàn để tránh xuyên sàn
+// do sai số tính toán.
+const SPAWN_HEIGHT_OFFSET = 1.5;
+const SPAWN_GROUND_OFFSET = 0.02;
 export interface SpawnPosition {
     x: number;
     y: number;
@@ -44,61 +54,93 @@ export class SpawnSystem {
     }
 
     // ==================================================
-    // GET PROCEDURAL SPAWN POSITIONS
+    // GET VALID SPAWN POSITIONS
     // ==================================================
 
-    getRandomSpawnPosition(): SpawnPosition {
-        console.log(
-            "========== PROCEDURAL SPAWN SYSTEM V2 ==========",
-        );
-
-        const spawnPoints: HospitalSpawnPoint[] =
-            this.collision.getSpawnPoints();
-
-        console.log("[SPAWN] Procedural spawn points:", {
-            count: spawnPoints.length,
-            points: spawnPoints,
-        });
-
-        if (spawnPoints.length === 0) {
-            throw new Error(
-                "[SPAWN] HOSPITAL_LAYOUT.spawns is empty. " +
-                "Check the backend procedural hospital layout.",
-            );
-        }
-
+    private getValidSpawnPositions(): SpawnPosition[] {
         const validSpawns: SpawnPosition[] = [];
 
-        for (const marker of spawnPoints) {
-            const position: Vec3 | null =
-                this.collision.getSpawnGroundPosition(
-                    marker,
-                    SPAWN_MAX_DROP,
-                );
+        for (const marker of HOSPITAL_LAYOUT.spawns) {
+            const x = marker.position.x;
+            const z = marker.position.z;
 
-            if (!position) {
-                console.warn(
-                    "[SPAWN] Invalid procedural spawn:",
-                    marker,
-                );
+            // Tìm mặt sàn thực tế tại vị trí spawn.
+            const groundY = this.collision.getGroundY(
+                x,
+                z,
+                marker.position.y + 0.05,
+                GROUND_SEARCH_HEIGHT,
+            );
+
+            if (groundY === null || !Number.isFinite(groundY)) {
+                console.warn("[SPAWN] No ground found:", {
+                    name: marker.name,
+                    x,
+                    z,
+                    markerY: marker.position.y,
+                    groundY,
+                });
+
                 continue;
             }
+// Vị trí kiểm tra va chạm trên mặt sàn.
+const groundPosition: SpawnPosition = {
+    x,
+    y: groundY + SPAWN_GROUND_OFFSET,
+    z,
+};
 
-            validSpawns.push({
-                x: position.x,
-                y: position.y,
-                z: position.z,
-            });
+// Kiểm tra va chạm tại mặt đất, KHÔNG kiểm tra ở độ cao spawn.
+const isValid = this.collision.canMoveTo(
+    groundPosition.x,
+    groundPosition.z,
+    PLAYER_RADIUS,
+    groundPosition.y,
+    PLAYER_HEIGHT,
+);
+
+console.log("[SPAWN] Checking:", {
+    name: marker.name,
+    groundY,
+    groundPosition,
+    isValid,
+});
+
+if (!isValid) {
+    console.warn("[SPAWN] Blocked spawn:", {
+        name: marker.name,
+        groundPosition,
+    });
+
+    continue;
+}
+
+// Vị trí xuất hiện thực tế: cao hơn mặt sàn 1.5 đơn vị.
+const position: SpawnPosition = {
+    x,
+    y: groundY + SPAWN_HEIGHT_OFFSET,
+    z,
+};
+
+validSpawns.push(position);
         }
 
         if (validSpawns.length === 0) {
             throw new Error(
-                "[SPAWN] No valid procedural spawn positions. " +
-                "Check hospital-layout.ts and wall collisions.",
+                "[SPAWN] All hospital spawn positions are blocked or have no ground.",
             );
         }
 
-        // Ưu tiên spawn cách xa người chơi đang sống.
+        return validSpawns;
+    }
+
+    // ==================================================
+    // SELECT SPAWN
+    // ==================================================
+
+    getRandomSpawnPosition(): SpawnPosition {
+        const validSpawns = this.getValidSpawnPositions();
+
         const safeSpawns = validSpawns.filter((spawn) => {
             for (const player of this.state.players.values()) {
                 if (!player.alive) continue;
@@ -127,11 +169,7 @@ export class SpawnSystem {
                 Math.floor(Math.random() * candidates.length)
             ];
 
-        console.log("[SPAWN] Selected procedural position:", {
-            ...selected,
-            availableSpawns: validSpawns.length,
-            safeSpawns: safeSpawns.length,
-        });
+        console.log("[SPAWN] Selected:", selected);
 
         return { ...selected };
     }
@@ -146,6 +184,7 @@ export class SpawnSystem {
     ): SpawnPosition {
         const spawn = this.getRandomSpawnPosition();
 
+        // Reset toàn bộ vận tốc rơi.
         this.verticalVelocity.set(sessionId, 0);
 
         player.x = spawn.x;
@@ -159,9 +198,8 @@ export class SpawnSystem {
         player.alive = true;
 
         console.log("[SPAWN] Player initialized:", {
-            player: player.name,
             sessionId,
-            ...spawn,
+            spawn,
         });
 
         return spawn;
@@ -199,10 +237,9 @@ export class SpawnSystem {
             alive: player.alive,
         });
 
-        console.log("[RESPAWN] Completed:", {
-            player: player.name,
+        console.log("[SPAWN] Player respawned:", {
             sessionId,
-            ...spawn,
+            spawn,
         });
     }
 

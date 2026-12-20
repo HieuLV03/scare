@@ -719,43 +719,80 @@ const headBone = useMemo(
         ]),
     [clonedScene],
 );
-
+const neckBone = useMemo(
+    () =>
+        findBone(clonedScene, [
+            "mixamorigNeck",
+            "mixamorig:Neck",
+            "Neck",
+        ]),
+    [clonedScene],
+);
 // ============================================================
 // FIRST PERSON: ẨN ĐẦU NHÂN VẬT BẰNG CÁCH THU NHỎ HEAD BONE
 // ============================================================
 
-const originalHeadScaleRef = useRef<Vector3 | null>(null);
+// ============================================================
+// FIRST PERSON: ẨN TOÀN BỘ TỪ CỔ TRỞ LÊN
+// ============================================================
+
+const originalUpperBodyScalesRef = useRef<{
+    neck: Vector3 | null;
+    head: Vector3 | null;
+}>({
+    neck: null,
+    head: null,
+});
 
 useEffect(() => {
-    if (!headBone) {
-        console.warn("[FPS] Không tìm thấy Head bone!");
-        return;
-    }
+    originalUpperBodyScalesRef.current = {
+        neck: neckBone?.scale.clone() ?? null,
+        head: headBone?.scale.clone() ?? null,
+    };
 
-    // Lưu kích thước ban đầu một lần.
-    if (!originalHeadScaleRef.current) {
-        originalHeadScaleRef.current = headBone.scale.clone();
-    }
-
-    if (firstPerson) {
-        // Thu nhỏ đầu để camera không nhìn xuyên qua đầu.
-        headBone.scale.set(0.001, 0.001, 0.001);
-
-        console.log("[FPS] Đã thu nhỏ đầu:", headBone.name);
-    } else {
-        // Khôi phục kích thước đầu khi chuyển về góc nhìn thứ ba.
-        headBone.scale.copy(originalHeadScaleRef.current);
-
-        console.log("[FPS] Đã khôi phục đầu:", headBone.name);
-    }
+    console.log("[FPS UPPER BODY]", {
+        neck: neckBone?.name ?? "NOT FOUND",
+        head: headBone?.name ?? "NOT FOUND",
+    });
 
     return () => {
-        // Đảm bảo không để nhân vật bị mất đầu khi unmount.
-        if (originalHeadScaleRef.current) {
-            headBone.scale.copy(originalHeadScaleRef.current);
+        if (neckBone && originalUpperBodyScalesRef.current.neck) {
+            neckBone.scale.copy(
+                originalUpperBodyScalesRef.current.neck,
+            );
+        }
+
+        if (headBone && originalUpperBodyScalesRef.current.head) {
+            headBone.scale.copy(
+                originalUpperBodyScalesRef.current.head,
+            );
         }
     };
-}, [headBone, firstPerson]);
+}, [neckBone, headBone]);
+
+// Ép scale sau khi animation cập nhật.
+useFrame(() => {
+    const neckScale = originalUpperBodyScalesRef.current.neck;
+    const headScale = originalUpperBodyScalesRef.current.head;
+
+    if (firstPerson) {
+        if (neckBone) {
+            neckBone.scale.set(0.001, 0.001, 0.001);
+        }
+
+        if (headBone) {
+            headBone.scale.set(0.001, 0.001, 0.001);
+        }
+    } else {
+        if (neckBone && neckScale) {
+            neckBone.scale.copy(neckScale);
+        }
+
+        if (headBone && headScale) {
+            headBone.scale.copy(headScale);
+        }
+    }
+});
 
 useEffect(() => {
     clonedScene.traverse((object) => {

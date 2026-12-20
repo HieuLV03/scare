@@ -5,8 +5,7 @@ import {
 
 import {
     HospitalCollision,
-} from "../../../shared/maps/hospital-collision.js";
-
+} from "../../../shared/maps/hospital-collision/index.js";
 interface PlayerPhysicsSystemOptions {
     state: BattleState;
     collision: HospitalCollision;
@@ -28,17 +27,12 @@ export class PlayerPhysicsSystem {
         this.verticalVelocity = options.verticalVelocity;
     }
 
-    /**
-     * Cập nhật vật lý theo delta time tính bằng giây.
-     * Ví dụ: update(0.05) tương ứng 20 lần mỗi giây.
-     */
     update(dt: number, gameOver: boolean): void {
         if (gameOver || !Number.isFinite(dt) || dt <= 0) {
             return;
         }
 
-        // Tránh bước vật lý quá lớn nếu server bị khựng.
-        const step = Math.min(dt, 0.1);
+        const step = Math.min(dt, 0.05);
 
         this.state.players.forEach((player, sessionId) => {
             if (!player.alive) {
@@ -46,6 +40,10 @@ export class PlayerPhysicsSystem {
                 return;
             }
 
+            const velocity =
+                this.verticalVelocity.get(sessionId) ?? 0;
+
+            // Tìm mặt sàn phía dưới nhân vật.
             const groundY = this.collision.getGroundY(
                 player.x,
                 player.z,
@@ -53,42 +51,50 @@ export class PlayerPhysicsSystem {
                 this.maxGroundSearchDrop,
             );
 
-            let velocity =
-                this.verticalVelocity.get(sessionId) ?? 0;
-
-            if (groundY === null) {
-                velocity = Math.max(
+            if (groundY === null || !Number.isFinite(groundY)) {
+                // Không tìm thấy sàn: tiếp tục rơi.
+                const nextVelocity = Math.max(
                     velocity - this.gravity * step,
                     -this.maxFallSpeed,
                 );
 
-                this.verticalVelocity.set(sessionId, velocity);
-                player.y += velocity * step;
+                this.verticalVelocity.set(sessionId, nextVelocity);
+                player.y += nextVelocity * step;
+
+                console.warn("[PHYSICS] No ground:", {
+                    sessionId,
+                    x: player.x,
+                    y: player.y,
+                    z: player.z,
+                });
+
                 return;
             }
 
-            // Đã chạm hoặc đi xuyên xuống mặt sàn.
+            // Nếu đã chạm hoặc xuyên qua mặt sàn.
             if (player.y <= groundY) {
                 player.y = groundY;
                 this.verticalVelocity.set(sessionId, 0);
                 return;
             }
 
-            // Đang ở trên mặt sàn: tiếp tục rơi.
-            velocity = Math.max(
+            // Tính trọng lực.
+            const nextVelocity = Math.max(
                 velocity - this.gravity * step,
                 -this.maxFallSpeed,
             );
 
-            const nextY = player.y + velocity * step;
+            const nextY = player.y + nextVelocity * step;
 
+            // Không cho nhân vật xuyên qua mặt sàn.
             if (nextY <= groundY) {
                 player.y = groundY;
                 this.verticalVelocity.set(sessionId, 0);
-            } else {
-                player.y = nextY;
-                this.verticalVelocity.set(sessionId, velocity);
+                return;
             }
+
+            player.y = nextY;
+            this.verticalVelocity.set(sessionId, nextVelocity);
         });
     }
 

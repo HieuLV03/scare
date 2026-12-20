@@ -14,21 +14,14 @@ import {
     type Camera,
     type Group,
 } from "three";
-import {
-    useMovementStore,
-} from "@/stores/movement.store";
 
-// ============================================================
-// TYPES
-// ============================================================
+import { useMovementStore } from "@/stores/movement.store";
 
 type UsePlayerMovementParams = {
     camera: Camera;
     running: boolean;
     isCrouching: boolean;
-
     playerRef: RefObject<Group | null>;
-
     velocityX: MutableRefObject<number>;
     velocityZ: MutableRefObject<number>;
 };
@@ -36,35 +29,23 @@ type UsePlayerMovementParams = {
 export type PlayerMovementResult = {
     x: number;
     y: number;
-
     strength: number;
-
     moveX: number;
     moveZ: number;
-
     dx: number;
     dz: number;
-
     targetX: number;
     targetZ: number;
 };
 
-// ============================================================
-// CONSTANTS
-// ============================================================
-
 export const MOVEMENT_DEAD_ZONE = 0.08;
 
-const WALK_SPEED = 4.2;
-const RUN_SPEED = 6.9;
+const WALK_SPEED = 3.9;
+const RUN_SPEED = 5.1;
 const CROUCH_SPEED = 2.1;
 
 const ACCELERATION = 24;
 const DECELERATION = 28;
-
-// ============================================================
-// HOOK
-// ============================================================
 
 export function usePlayerMovement({
     camera,
@@ -74,19 +55,17 @@ export function usePlayerMovement({
     velocityX,
     velocityZ,
 }: UsePlayerMovementParams) {
+    const cameraDirectionRef = useRef(new Vector3());
 
-    const cameraDirectionRef = useRef(
-        new Vector3(),
-    );
+    // Lưu hướng di chuyển cuối cùng trong hệ tọa độ thế giới.
+    const lastDirectionRef = useRef({
+        x: 0,
+        z: -1,
+    });
 
     const updateMovement = useCallback(
         (delta: number): PlayerMovementResult => {
-
             const player = playerRef.current;
-
-            // ------------------------------------------------
-            // DEFAULT RESULT
-            // ------------------------------------------------
 
             if (!player) {
                 return {
@@ -102,23 +81,24 @@ export function usePlayerMovement({
                 };
             }
 
-            // ------------------------------------------------
-            // JOYSTICK INPUT
-            // ------------------------------------------------
+            const safeDelta = Math.min(
+                Math.max(delta, 0),
+                0.05,
+            );
 
-            let { x, y } =
-                useMovementStore.getState();
+            let { x, y } = useMovementStore.getState();
 
-            const rawMagnitude =
-                Math.hypot(x, y);
+            if (!Number.isFinite(x)) x = 0;
+            if (!Number.isFinite(y)) y = 0;
 
-            // Chạy tự động khi không kéo joystick.
-            if (
-                running &&
-                rawMagnitude <= MOVEMENT_DEAD_ZONE
-            ) {
+            const rawMagnitude = Math.hypot(x, y);
+
+            const hasJoystickInput =
+                rawMagnitude > MOVEMENT_DEAD_ZONE;
+
+            if (!hasJoystickInput) {
                 x = 0;
-                y = -1;
+                y = 0;
             }
 
             const inputMagnitude = Math.min(
@@ -126,22 +106,17 @@ export function usePlayerMovement({
                 Math.hypot(x, y),
             );
 
-            const strength =
-                inputMagnitude > MOVEMENT_DEAD_ZONE
-                    ? (
-                        inputMagnitude -
-                        MOVEMENT_DEAD_ZONE
-                    ) / (1 - MOVEMENT_DEAD_ZONE)
-                    : 0;
+            const joystickStrength = hasJoystickInput
+                ? Math.min(
+                    1,
+                    (inputMagnitude - MOVEMENT_DEAD_ZONE) /
+                    (1 - MOVEMENT_DEAD_ZONE),
+                )
+                : 0;
 
-            // ------------------------------------------------
-            // CAMERA DIRECTION
-            // ------------------------------------------------
-
-            const cameraDirection =
-                camera.getWorldDirection(
-                    cameraDirectionRef.current,
-                );
+            const cameraDirection = camera.getWorldDirection(
+                cameraDirectionRef.current,
+            );
 
             let forwardX = cameraDirection.x;
             let forwardZ = cameraDirection.z;
@@ -162,10 +137,6 @@ export function usePlayerMovement({
             const rightX = -forwardZ;
             const rightZ = forwardX;
 
-            // ------------------------------------------------
-            // CAMERA-RELATIVE MOVEMENT
-            // ------------------------------------------------
-
             const inputX = x;
             const inputZ = -y;
 
@@ -183,19 +154,44 @@ export function usePlayerMovement({
             );
 
             if (
-                directionLength > 0.0001 &&
-                strength > 0
+                hasJoystickInput &&
+                directionLength > 0.0001
             ) {
                 moveX /= directionLength;
                 moveZ /= directionLength;
+
+                // Cập nhật hướng cuối cùng.
+                lastDirectionRef.current.x = moveX;
+                lastDirectionRef.current.z = moveZ;
             } else {
                 moveX = 0;
                 moveZ = 0;
             }
 
-            // ------------------------------------------------
-            // SPEED
-            // ------------------------------------------------
+            // Khi bật chạy và thả joystick:
+            // tiếp tục theo hướng cuối cùng.
+            const autoRunning =
+                running &&
+                !hasJoystickInput &&
+                !isCrouching;
+
+         if (autoRunning) {
+    // Auto Run luôn chạy theo hướng camera đang nhìn.
+    moveX = forwardX;
+    moveZ = forwardZ;
+
+    // Cập nhật hướng mới.
+    lastDirectionRef.current.x = moveX;
+    lastDirectionRef.current.z = moveZ;
+}
+            const isMoving =
+                hasJoystickInput || autoRunning;
+
+            const strength = hasJoystickInput
+                ? joystickStrength
+                : autoRunning
+                    ? 1
+                    : 0;
 
             const maxSpeed = isCrouching
                 ? CROUCH_SPEED
@@ -203,25 +199,21 @@ export function usePlayerMovement({
                     ? RUN_SPEED
                     : WALK_SPEED;
 
-            const targetSpeed =
-                maxSpeed * strength;
-
             const targetVelocityX =
-                moveX * targetSpeed;
+                moveX * maxSpeed * strength;
 
             const targetVelocityZ =
-                moveZ * targetSpeed;
+                moveZ * maxSpeed * strength;
 
-            // ------------------------------------------------
-            // ACCELERATION / DECELERATION
-            // ------------------------------------------------
-
-            const acceleration = strength > 0
-                ? ACCELERATION
-                : DECELERATION;
+            const acceleration =
+                isMoving
+                    ? ACCELERATION
+                    : DECELERATION;
 
             const smoothing =
-                1 - Math.exp(-acceleration * delta);
+                1 - Math.exp(
+                    -acceleration * safeDelta,
+                );
 
             velocityX.current = MathUtils.lerp(
                 velocityX.current,
@@ -235,21 +227,18 @@ export function usePlayerMovement({
                 smoothing,
             );
 
-            // ------------------------------------------------
-            // POSITION DELTA
-            // ------------------------------------------------
+            if (!isMoving) {
+                if (Math.abs(velocityX.current) < 0.01) {
+                    velocityX.current = 0;
+                }
 
-            const dx =
-                velocityX.current * delta;
+                if (Math.abs(velocityZ.current) < 0.01) {
+                    velocityZ.current = 0;
+                }
+            }
 
-            const dz =
-                velocityZ.current * delta;
-
-            const targetX =
-                player.position.x + dx;
-
-            const targetZ =
-                player.position.z + dz;
+            const dx = velocityX.current * safeDelta;
+            const dz = velocityZ.current * safeDelta;
 
             return {
                 x,
@@ -259,8 +248,8 @@ export function usePlayerMovement({
                 moveZ,
                 dx,
                 dz,
-                targetX,
-                targetZ,
+                targetX: player.position.x + dx,
+                targetZ: player.position.z + dz,
             };
         },
         [

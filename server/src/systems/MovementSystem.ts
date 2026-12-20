@@ -5,8 +5,7 @@ import {
 
 import {
     HospitalCollision,
-} from "../../../shared/maps/hospital-collision.js";
-
+} from "../../../shared/maps/hospital-collision/index.js";
 interface MovementSystemOptions {
     state: BattleState;
     collision: HospitalCollision;
@@ -27,7 +26,7 @@ export class MovementSystem {
     private readonly collision: HospitalCollision;
 
     private readonly maxMovePerMessage = 1.0;
-    private readonly maxStep = 0.1;
+    private readonly maxStep = 0.05;
     private readonly playerRadius = 0.35;
     private readonly playerHeight = 1.8;
 
@@ -65,24 +64,23 @@ export class MovementSystem {
                 ? message.rotation
                 : player.rotation;
 
-        let deltaX = requestedX - player.x;
-        let deltaZ = requestedZ - player.z;
-
-        // Giới hạn quãng đường trong mỗi message.
-        const distance = Math.hypot(deltaX, deltaZ);
-
-        if (distance > this.maxMovePerMessage) {
-            const scale = this.maxMovePerMessage / distance;
-            deltaX *= scale;
-            deltaZ *= scale;
-        }
-
         const startX = player.x;
         const startZ = player.z;
 
-        let finalX = startX;
-        let finalZ = startZ;
+        let deltaX = requestedX - startX;
+        let deltaZ = requestedZ - startZ;
 
+        // Giới hạn khoảng cách tối đa mỗi message.
+        const distance = Math.hypot(deltaX, deltaZ);
+
+        if (distance > this.maxMovePerMessage) {
+            const ratio = this.maxMovePerMessage / distance;
+
+            deltaX *= ratio;
+            deltaZ *= ratio;
+        }
+
+        // Kiểm tra vị trí hiện tại.
         const canMoveTo = (x: number, z: number): boolean => {
             return this.collision.canMoveTo(
                 x,
@@ -92,6 +90,25 @@ export class MovementSystem {
                 this.playerHeight,
             );
         };
+
+        // Nếu vị trí hiện tại không hợp lệ thì không nhận tọa độ mới.
+        if (!canMoveTo(startX, startZ)) {
+            player.moving = false;
+            player.running = false;
+            player.movingBackward = false;
+
+            console.warn("[MOVE] Invalid starting position:", {
+                sessionId,
+                x: startX,
+                y: player.y,
+                z: startZ,
+            });
+
+            return;
+        }
+
+        let finalX = startX;
+        let finalZ = startZ;
 
         const steps = Math.max(
             1,
@@ -104,14 +121,14 @@ export class MovementSystem {
         const stepZ = deltaZ / steps;
 
         for (let i = 0; i < steps; i++) {
-            // Kiểm tra trục X riêng để có thể trượt dọc tường.
+            // Trục X.
             const nextX = finalX + stepX;
 
             if (canMoveTo(nextX, finalZ)) {
                 finalX = nextX;
             }
 
-            // Kiểm tra trục Z riêng.
+            // Trục Z.
             const nextZ = finalZ + stepZ;
 
             if (canMoveTo(finalX, nextZ)) {
@@ -119,46 +136,28 @@ export class MovementSystem {
             }
         }
 
-player.x = finalX;
-player.z = finalZ;
-player.rotation = requestedRotation;
+        // Chỉ cập nhật tọa độ đã vượt qua kiểm tra va chạm.
+        player.x = finalX;
+        player.z = finalZ;
 
-console.log("[MOVE DEBUG]", {
-    sessionId,
-    requested: {
-        x: requestedX,
-        z: requestedZ,
-    },
-    before: {
-        x: startX,
-        z: startZ,
-    },
-    after: {
-        x: player.x,
-        z: player.z,
-    },
-    distanceAccepted: Math.hypot(
-        player.x - startX,
-        player.z - startZ,
-    ),
-});
-const actuallyMoved =
-    Math.abs(finalX - startX) > 0.001 ||
-    Math.abs(finalZ - startZ) > 0.001;
+        player.rotation = requestedRotation;
 
-player.moving = actuallyMoved;
+        const actuallyMoved =
+            Math.abs(finalX - startX) > 0.001 ||
+            Math.abs(finalZ - startZ) > 0.001;
 
-// Đồng bộ trạng thái hành động để client khác phát animation.
-player.running =
-    actuallyMoved &&
-    message.running === true &&
-    message.crouching !== true;
+        player.moving = actuallyMoved;
 
-player.movingBackward =
-    actuallyMoved &&
-    message.movingBackward === true;
+        player.running =
+            actuallyMoved &&
+            message.running === true &&
+            message.crouching !== true;
 
-player.crouching = message.crouching === true;
-player.aiming = message.aiming === true;
+        player.movingBackward =
+            actuallyMoved &&
+            message.movingBackward === true;
+
+        player.crouching = message.crouching === true;
+        player.aiming = message.aiming === true;
     }
 }

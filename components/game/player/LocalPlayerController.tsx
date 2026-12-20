@@ -18,6 +18,8 @@ import {
     type Group,
 
 } from "three";
+
+import { useMovementStore } from "@/stores/movement.store";
 import { usePlayerCollision } from "./hooks/usePlayerCollision";
 import { usePlayerShooting } from "./hooks/usePlayerShooting";
 import {
@@ -212,11 +214,11 @@ const {
     canMoveAgainstHospital,
     canMoveAroundBombs,
 } = usePlayerCollision({
-    scene,
     playerRef,
     room,
     bombEscape,
 });
+        
     // ========================================================
     // LAST SERVER ALIVE
     // ========================================================
@@ -241,102 +243,61 @@ const {
     // RESET LOCAL POSITION FROM SERVER
     // ========================================================
 
-  const resetPositionFromServer = useCallback((
-    serverPlayer: any
-) => {
+const resetPositionFromServer = useCallback((serverPlayer: any) => {
+    const player = playerRef.current;
 
-        const player =
-            playerRef.current;
+    if (!player || !serverPlayer) return;
 
+    const x = Number(serverPlayer.x);
+    const y = Number(serverPlayer.y);
+    const z = Number(serverPlayer.z);
+    const rotation = Number(serverPlayer.rotation ?? 0);
 
-        if (
-            !player ||
-            !serverPlayer
-        ) {
-            return;
-        }
+    if (
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(z) ||
+        !Number.isFinite(rotation)
+    ) {
+        console.warn("[SPAWN] Tọa độ server không hợp lệ", serverPlayer);
+        return;
+    }
 
-        const x =
-            Number(
-                serverPlayer.x ?? 0
-            );
+    // 1. Đặt lại vị trí theo server
+    player.position.set(x, y, z);
 
-        const y =
-            Number(
-                serverPlayer.y ?? 0
-            );
+    // 2. Đồng bộ độ cao
+    serverYRef.current = y;
 
-        const z =
-            Number(
-                serverPlayer.z ?? 0
-            );
+    // 3. Đồng bộ hướng nhìn
+    player.rotation.y = rotation;
+    targetRotation.current = rotation;
 
-        const rotation =
-            Number(
-                serverPlayer.rotation ?? 0
-            );
+    // 4. Xóa vận tốc cũ
+    velocityX.current = 0;
+    velocityZ.current = 0;
 
+    // 5. Xóa trạng thái di chuyển
+    isMovingRef.current = false;
+    setIsMoving(false);
 
-        // ====================================================
-        // RESET POSITION
-        // ====================================================
+    movingBackwardRef.current = false;
+    setMovingBackward(false);
 
-        player.position.set(
-            x,
-            y,
-            z
-        );
+    // 6. QUAN TRỌNG: Xóa joystick cũ trong Zustand
+    useMovementStore.getState().resetMovement();
 
-serverYRef.current = y;
-        // ====================================================
-        // RESET ROTATION
-        // ====================================================
+    // 7. Xóa trạng thái né bom cũ
+    bombEscape.current.clear();
 
-        player.rotation.y =
-            rotation;
+    console.log("[SPAWN] Đã reset vị trí và input", {
+        x,
+        y,
+        z,
+        rotation,
+    });
+}, []);
 
-targetRotation.current = rotation;
-        // ====================================================
-        // RESET MOVEMENT
-        // ====================================================
-
-        velocityX.current =
-            0;
-
-        velocityZ.current =
-            0;
-
-
-        // ====================================================
-        // RESET CHARACTER ANIMATION
-        // ====================================================
-
-        isMovingRef.current =
-            false;
-
-        setIsMoving(
-            false
-        );
-
-
-        // ====================================================
-        // RESET BOMB ESCAPE
-        // ====================================================
-
-        bombEscape.current.clear();
-
-
-        console.log(
-            "[PLAYER] 📍 Local position synced:",
-            {
-                x,
-                y,
-                z,
-                rotation,
-            }
-        );
-
-}, [playerRef, setIsMoving]);
 usePlayerNetwork({
     room,
     playerRef,
@@ -464,32 +425,9 @@ updateAim();
 // FIRST PERSON CAMERA POSITION
 // ====================================================
 
-if (firstPerson && headRef.current) {
-    const headPosition = headPositionRef.current;
-    const forward = cameraForwardRef.current;
 
-    // Lấy vị trí đầu nhân vật.
-    headRef.current.getWorldPosition(headPosition);
 
-    // Lấy hướng camera nhưng chỉ giữ hướng ngang.
-    // Không lấy thành phần Y để tránh camera bị đẩy
-    // xuống ngực khi người chơi nhìn xuống.
-    camera.getWorldDirection(forward);
 
-    forward.y = 0;
-
-    // Chỉ cập nhật hướng ngang khi vector hợp lệ.
-    if (forward.lengthSq() > 0.0001) {
-        forward.normalize();
-    }
-
-    // Đặt camera phía trước đầu nhân vật.
-    camera.position.set(
-        headPosition.x + forward.x * 0.3,
-        headPosition.y + 0.04,
-        headPosition.z + forward.z * 0.3
-    );
-}
         // ====================================================
         // DEAD
         // ====================================================
@@ -545,36 +483,162 @@ const {
 // COLLISION
 // ====================================================
 
+// ====================================================
+// COLLISION - SUBSTEP MOVEMENT
+// ====================================================
+
 const PLAYER_RADIUS = 0.35;
+const MAX_COLLISION_STEP = 0.05;
 
-const currentZ = player.position.z;
+const startX = player.position.x;
+const startZ = player.position.z;
 
-// Kiểm tra X riêng để nhân vật có thể trượt dọc tường.
-if (
-    Math.abs(dx) > 0.0001 &&
-    canMoveAgainstHospital(
-        targetX,
-        currentZ,
-        player.position.y,
-        PLAYER_RADIUS,
-    ) &&
-    canMoveAroundBombs(targetX, currentZ)
-) {
-    player.position.x = targetX;
+const distance = Math.hypot(dx, dz);
+
+const steps = Math.max(
+    1,
+    Math.ceil(distance / MAX_COLLISION_STEP),
+);
+
+const stepX = dx / steps;
+const stepZ = dz / steps;
+
+let finalX = startX;
+let finalZ = startZ;
+
+let blockedX = false;
+let blockedZ = false;
+
+for (let i = 0; i < steps; i++) {
+    // Kiểm tra trục X
+    if (Math.abs(stepX) > 0.000001) {
+        const nextX = finalX + stepX;
+
+        const canMoveX =
+            canMoveAgainstHospital(
+                nextX,
+                finalZ,
+                player.position.y,
+                PLAYER_RADIUS,
+            ) &&
+            canMoveAroundBombs(nextX, finalZ);
+
+        if (canMoveX) {
+            finalX = nextX;
+        } else {
+            blockedX = true;
+        }
+    }
+
+    // Kiểm tra trục Z
+    if (Math.abs(stepZ) > 0.000001) {
+        const nextZ = finalZ + stepZ;
+
+        const canMoveZ =
+            canMoveAgainstHospital(
+                finalX,
+                nextZ,
+                player.position.y,
+                PLAYER_RADIUS,
+            ) &&
+            canMoveAroundBombs(finalX, nextZ);
+
+        if (canMoveZ) {
+            finalZ = nextZ;
+        } else {
+            blockedZ = true;
+        }
+    }
 }
 
-// Kiểm tra Z sau khi xử lý X.
-if (
-    Math.abs(dz) > 0.0001 &&
-    canMoveAgainstHospital(
-        player.position.x,
-        targetZ,
-        player.position.y,
-        PLAYER_RADIUS,
-    ) &&
-    canMoveAroundBombs(player.position.x, targetZ)
-) {
-    player.position.z = targetZ;
+player.position.x = finalX;
+player.position.z = finalZ;
+
+// ====================================================
+// FIRST PERSON CAMERA - WALK / RUN
+// ====================================================
+
+if (firstPerson && headRef.current) {
+    const headPosition = headPositionRef.current;
+    const forward = cameraForwardRef.current;
+
+    // Cập nhật transform mới nhất của nhân vật.
+    player.updateMatrixWorld(true);
+
+    headRef.current.getWorldPosition(headPosition);
+
+    camera.getWorldDirection(forward);
+    forward.y = 0;
+
+    if (forward.lengthSq() > 0.0001) {
+        forward.normalize();
+    } else {
+        forward.set(0, 0, -1);
+    }
+
+    const CAMERA_OFFSET = 0.3;
+    const CAMERA_RADIUS = 0.16;
+    const CAMERA_STEP = 0.01;
+
+    const desiredX =
+        headPosition.x + forward.x * CAMERA_OFFSET;
+
+    const desiredZ =
+        headPosition.z + forward.z * CAMERA_OFFSET;
+
+    let safeX = headPosition.x;
+    let safeZ = headPosition.z;
+
+    const distance = Math.hypot(
+        desiredX - headPosition.x,
+        desiredZ - headPosition.z,
+    );
+
+    const steps = Math.max(
+        1,
+        Math.ceil(distance / CAMERA_STEP),
+    );
+
+    const stepX =
+        (desiredX - headPosition.x) / steps;
+
+    const stepZ =
+        (desiredZ - headPosition.z) / steps;
+
+    for (let i = 0; i < steps; i++) {
+        const nextX = safeX + stepX;
+        const nextZ = safeZ + stepZ;
+
+        const canPlaceCamera = canMoveAgainstHospital(
+            nextX,
+            nextZ,
+            headPosition.y - 0.9,
+            CAMERA_RADIUS,
+        );
+
+        if (!canPlaceCamera) {
+            break;
+        }
+
+        safeX = nextX;
+        safeZ = nextZ;
+    }
+
+    camera.position.set(
+        safeX,
+        headPosition.y + 0.04,
+        safeZ,
+    );
+}
+
+// Nếu bị chặn, xóa vận tốc theo trục tương ứng.
+// Tránh giữ vận tốc khiến nhân vật chạy tại chỗ.
+if (blockedX) {
+    velocityX.current = 0;
+}
+
+if (blockedZ) {
+    velocityZ.current = 0;
 }
 
 // ====================================================
@@ -600,8 +664,12 @@ const actualSpeed = Math.hypot(
     velocityZ.current,
 );
 
-const nextMoving = hasMovementInput || actualSpeed > 0.1;
+const movedDistance = Math.hypot(
+    player.position.x - startX,
+    player.position.z - startZ,
+);
 
+const nextMoving = movedDistance > 0.001;
         if (
             nextMoving !==
             isMovingRef.current

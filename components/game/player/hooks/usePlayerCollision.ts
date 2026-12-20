@@ -3,172 +3,172 @@
 
 import {
     useCallback,
-    useEffect,
-    useRef,
     type MutableRefObject,
     type RefObject,
 } from "react";
 
-import type {
-    Group,
-    Object3D,
-} from "three";
+import type { Group } from "three";
 
 import {
-    Mesh,
-    Raycaster,
-    Vector3,
-} from "three";
+    HOSPITAL_LAYOUT,
+    HOSPITAL_DOORS,
+} from "@/shared/maps/hospital-layout";
 
 type UsePlayerCollisionParams = {
-    scene: Object3D;
     playerRef: RefObject<Group | null>;
     room: any;
     bombEscape: MutableRefObject<Set<string>>;
 };
 
+const PLAYER_RADIUS = 0.35;
+const PLAYER_HEIGHT = 1.8;
+const BOMB_RADIUS = 0.55;
+
+const COLLISION_BOXES = [
+    ...HOSPITAL_LAYOUT.walls,
+    ...HOSPITAL_LAYOUT.obstacles,
+];
+
 export function usePlayerCollision({
-    scene,
     playerRef,
     room,
     bombEscape,
 }: UsePlayerCollisionParams) {
-    const collisionRaycasterRef = useRef(
-        new Raycaster(),
-    );
-
-    const hospitalModelRef = useRef<Object3D | null>(
-        null,
-    );
-
-    // Tìm model bệnh viện trong scene.
-    useEffect(() => {
-        let hospital: Object3D | null = null;
-
-        scene.traverse((object) => {
-            if (object.userData.isHospitalModel === true) {
-                hospital = object;
-            }
-        });
-
-        hospitalModelRef.current = hospital;
-
-        console.log(
-            "[Collision] Hospital found:",
-            hospitalModelRef.current !== null,
-        );
-
-        return () => {
-            hospitalModelRef.current = null;
-        };
-    }, [scene]);
-
-    // Kiểm tra va chạm với bệnh viện.
     const canMoveAgainstHospital = useCallback((
         targetX: number,
         targetZ: number,
         feetY: number,
-        radius = 0.4,
+        radius = PLAYER_RADIUS,
     ): boolean => {
-        const hospital = hospitalModelRef.current;
         const player = playerRef.current;
 
-        if (!hospital || !player) {
-            return true;
+        if (!player) return false;
+
+        if (
+            !Number.isFinite(targetX) ||
+            !Number.isFinite(targetZ) ||
+            !Number.isFinite(feetY) ||
+            !Number.isFinite(radius) ||
+            radius <= 0
+        ) {
+            return false;
         }
 
-        hospital.updateMatrixWorld(true);
+        const playerMinY = feetY;
+        const playerMaxY = feetY + PLAYER_HEIGHT;
 
-        const dx = targetX - player.position.x;
-        const dz = targetZ - player.position.z;
-        const distance = Math.hypot(dx, dz);
+        const halfWidth = HOSPITAL_LAYOUT.width / 2;
+        const halfDepth = HOSPITAL_LAYOUT.depth / 2;
+        const wallThickness = HOSPITAL_LAYOUT.wallThickness;
 
-        if (distance < 0.0001) {
-            return true;
+        const minX = -halfWidth + wallThickness / 2 + radius;
+        const maxX = halfWidth - wallThickness / 2 - radius;
+        const minZ = -halfDepth + wallThickness / 2 + radius;
+        const maxZ = halfDepth - wallThickness / 2 - radius;
+
+        if (
+            targetX < minX ||
+            targetX > maxX ||
+            targetZ < minZ ||
+            targetZ > maxZ
+        ) {
+            return false;
         }
 
-        const direction = new Vector3(
-            dx / distance,
-            0,
-            dz / distance,
-        );
+        // Collision tường và vật cản tĩnh.
+        for (const box of COLLISION_BOXES) {
+            const boxMinY = box.y - box.height / 2;
+            const boxMaxY = box.y + box.height / 2;
 
-        const perpendicular = new Vector3(
-            -direction.z,
-            0,
-            direction.x,
-        );
+            if (
+                playerMaxY <= boxMinY ||
+                playerMinY >= boxMaxY
+            ) {
+                continue;
+            }
 
-        const raycaster = collisionRaycasterRef.current;
+            const boxMinX = box.x - box.width / 2;
+            const boxMaxX = box.x + box.width / 2;
+            const boxMinZ = box.z - box.depth / 2;
+            const boxMaxZ = box.z + box.depth / 2;
 
-        const sideOffsets = [-radius, 0, radius];
-        const heights = [0.35, 0.9, 1.45];
+            const closestX = Math.max(
+                boxMinX,
+                Math.min(targetX, boxMaxX),
+            );
 
-        for (const side of sideOffsets) {
-            for (const height of heights) {
-                const origin = new Vector3(
-                    player.position.x + perpendicular.x * side,
-                    feetY + height,
-                    player.position.z + perpendicular.z * side,
-                );
+            const closestZ = Math.max(
+                boxMinZ,
+                Math.min(targetZ, boxMaxZ),
+            );
 
-                raycaster.set(origin, direction);
-                raycaster.near = 0.01;
-                raycaster.far = distance + radius;
+            const dx = targetX - closestX;
+            const dz = targetZ - closestZ;
 
-                const hits = raycaster.intersectObject(
-                    hospital,
-                    true,
-                );
+            if (dx * dx + dz * dz < radius * radius) {
+                return false;
+            }
+        }
 
-                // Bỏ qua các mesh nằm dưới chân nhân vật.
-                const wallHit = hits.some((hit) => {
-                    const object = hit.object;
+        // Collision cửa động.
+        const doors = room?.state?.doors;
 
-                    if (!(object instanceof Mesh)) {
-                        return false;
-                    }
+        for (const doorConfig of HOSPITAL_DOORS) {
+            const syncedDoor = doors?.get?.(doorConfig.id);
 
-                    return (
-                        Math.abs(
-                            hit.point.y - (feetY + height),
-                        ) < 0.8
-                    );
-                });
+            // Chưa có trạng thái server: mặc định đóng.
+            const isOpen = syncedDoor?.open === true;
 
-                if (wallHit) {
-                    return false;
-                }
+            if (isOpen) continue;
+
+            const doorMinY = doorConfig.y;
+            const doorMaxY = doorConfig.y + doorConfig.height;
+
+            if (
+                playerMaxY <= doorMinY ||
+                playerMinY >= doorMaxY
+            ) {
+                continue;
+            }
+
+            // Cửa xoay 90 độ: chiều rộng nằm dọc trục Z.
+            const halfDoorWidth = doorConfig.width / 2;
+            const halfDoorDepth = doorConfig.depth / 2;
+
+            const closestX = Math.max(
+                doorConfig.x - halfDoorDepth,
+                Math.min(targetX, doorConfig.x + halfDoorDepth),
+            );
+
+            const closestZ = Math.max(
+                doorConfig.z - halfDoorWidth,
+                Math.min(targetZ, doorConfig.z + halfDoorWidth),
+            );
+
+            const dx = targetX - closestX;
+            const dz = targetZ - closestZ;
+
+            if (dx * dx + dz * dz < radius * radius) {
+                return false;
             }
         }
 
         return true;
-    }, [playerRef]);
+    }, [playerRef, room]);
 
-    // Kiểm tra va chạm với bom.
-
-    // Kiểm tra va chạm với bom.
     const canMoveAroundBombs = useCallback((
         targetX: number,
         targetZ: number,
     ): boolean => {
         const player = playerRef.current;
 
-        if (!player) {
-            return true;
-        }
+        if (!player) return false;
 
         const bombs = room?.state?.bombs;
 
-        if (!bombs) {
-            return true;
-        }
+        if (!bombs) return true;
 
-        const PLAYER_RADIUS = 0.35;
-        const BOMB_RADIUS = 0.55;
-
-        const BOMB_COLLISION_DISTANCE =
-            PLAYER_RADIUS + BOMB_RADIUS;
+        const collisionDistance = PLAYER_RADIUS + BOMB_RADIUS;
 
         for (const bomb of bombs.values()) {
             const bombId = String(bomb.id);
@@ -189,27 +189,19 @@ export function usePlayerCollision({
                 currentDZ,
             );
 
-            if (
-                currentDistance <
-                BOMB_COLLISION_DISTANCE
-            ) {
+            if (currentDistance < collisionDistance) {
                 bombEscape.current.add(bombId);
-                continue;
-            }
 
-            if (bombEscape.current.has(bombId)) {
-                if (
-                    currentDistance >
-                    BOMB_COLLISION_DISTANCE + 0.05
-                ) {
-                    bombEscape.current.delete(bombId);
+                if (distance > currentDistance + 0.001) {
+                    continue;
                 }
+
+                return false;
             }
 
-            if (
-                !bombEscape.current.has(bombId) &&
-                distance < BOMB_COLLISION_DISTANCE
-            ) {
+            bombEscape.current.delete(bombId);
+
+            if (distance < collisionDistance) {
                 return false;
             }
         }

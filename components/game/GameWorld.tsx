@@ -16,7 +16,7 @@ import RemotePlayers from "./multiplayer/RemotePlayers";
 import BombController from "./bomb/BombController";
 
 interface GameWorldProps {
-    mapId?: string;
+    mapId?: "hospital";
 }
 
 export default function GameWorld({
@@ -25,25 +25,35 @@ export default function GameWorld({
     const playerRef = useRef<Group>(null);
 
     return (
-        <group>
-            {/* Hiển thị model GLB bệnh viện */}
-            <MapRenderer mapId="hospital" />
+        <group name="GameWorld">
 
+            {/* WORLD MAP */}
+            <MapRenderer mapId={mapId} />
+
+            {/* WORLD OBJECTS */}
             <ScareObject />
 
+            {/* PLAYER WEAPONS */}
             <WeaponController playerRef={playerRef} />
 
-            {/* Tạm thời chỉ hiện zombie khi chọn map zombie-house */}
+            {/* ENEMIES */}
             <Zombie />
 
+            {/* CAMERA */}
             <CameraController target={playerRef} />
 
+            {/* LOCAL PLAYER */}
             <LocalPlayerController playerRef={playerRef} />
 
+            {/* GAME SYSTEMS */}
             <BombController playerRef={playerRef} />
 
+            {/* MULTIPLAYER */}
             <RemotePlayers />
+
+            {/* EFFECTS */}
             <BulletEffects />
+
         </group>
     );
 }

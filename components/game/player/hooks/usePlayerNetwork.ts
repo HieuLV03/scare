@@ -168,15 +168,21 @@ export function usePlayerNetwork({
 
             setIsDead(!alive);
 
-            // INITIAL POSITION
-            if (lastServerAlive.current === null) {
-                lastServerAlive.current = alive;
+       // INITIAL POSITION
+if (lastServerAlive.current === null) {
+    lastServerAlive.current = alive;
+}
 
-                if (alive) {
-                    resetPositionFromServer(serverPlayer);
-                }
-            }
+// Luôn đồng bộ vị trí server khi bind local player
+if (alive) {
+    resetPositionFromServer(serverPlayer);
 
+    console.log("[PLAYER] 📍 Initial spawn synced:", {
+        x: serverPlayer.x,
+        y: serverPlayer.y,
+        z: serverPlayer.z,
+    });
+}
             // REMOVE OLD LISTENER
             playerUnsubscribe?.();
 
