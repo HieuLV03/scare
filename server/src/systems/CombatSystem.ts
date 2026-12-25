@@ -6,7 +6,7 @@ import {
 
 import type {
     HospitalCollision,
-} from "../../../shared/maps/hospital-collision.js";
+} from "../../../shared/maps/hospital-collision/index.js";
 
 // ============================================================
 // TYPES

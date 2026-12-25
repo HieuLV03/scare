@@ -4,7 +4,7 @@ import {
     WeaponPickupState,
 } from "../schema/BattleState.js";
 
-import type { HospitalCollision } from "../../../shared/maps/hospital-collision.js";
+import type { HospitalCollision } from "../../../shared/maps/hospital-collision/index.js";
 
 const PICKUP_DISTANCE = 2.8;
 
