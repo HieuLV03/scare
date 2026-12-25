@@ -1,11 +1,11 @@
 import type {
     HospitalWall,
-} from "../hospital-layout";
+} from "../hospital-layout.js";
 
 import type {
     Vec3,
     CollisionTriangle,
-} from "./collision-types";
+} from "./collision-types.js";
 
 function subtract(a: Vec3, b: Vec3): Vec3 {
     return {

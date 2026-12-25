@@ -2,12 +2,12 @@ import type {
     Vec3,
     CollisionTriangle,
     CollisionResult,
-} from "./collision-types";
+} from "./collision-types.js";
 
 import {
     closestPointOnTriangle,
     triangleNormal,
-} from "./collision-geometry";
+} from "./collision-geometry.js";
 
 function subtract(a: Vec3, b: Vec3): Vec3 {
     return {

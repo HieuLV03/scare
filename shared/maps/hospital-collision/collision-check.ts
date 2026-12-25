@@ -1,10 +1,10 @@
 import type {
     HospitalWall,
-} from "../hospital-layout";
+} from "../hospital-layout.js";
 
 import type {
     Vec3,
-} from "./collision-types";
+} from "./collision-types.js";
 
 export function canMoveTo(
     x: number,

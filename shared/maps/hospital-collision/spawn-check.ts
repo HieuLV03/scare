@@ -1,11 +1,11 @@
 import type {
     HospitalSpawn,
-} from "../hospital-layout";
+} from "../hospital-layout.js";
 
 import type {
     HospitalSpawnPoint,
     Vec3,
-} from "./collision-types";
+} from "./collision-types.js";
 
 export function getHospitalSpawnPoints(
     spawns: readonly HospitalSpawn[],
