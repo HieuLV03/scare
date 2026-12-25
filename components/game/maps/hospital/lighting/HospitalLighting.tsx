@@ -1,18 +1,25 @@
-
 "use client";
 
-import { useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import {
+    useRef,
+} from "react";
+
+import {
+    useFrame,
+} from "@react-three/fiber";
+
 import * as THREE from "three";
 
 function FlickerLight({
     position,
     color = "#d5eaff",
-    intensity = 3.5,
+    intensity = 2.8,
+    distance = 12,
 }: {
     position: [number, number, number];
     color?: string;
     intensity?: number;
+    distance?: number;
 }) {
     const lightRef = useRef<THREE.PointLight>(null);
     const time = useRef(0);
@@ -22,72 +29,98 @@ function FlickerLight({
 
         if (!lightRef.current) return;
 
-        // Nhấp nháy nhẹ, không làm tối cả hành lang.
         const pulse =
             Math.sin(time.current * 2.1) > 0.995
                 ? 0.75
                 : 1;
 
-        lightRef.current.intensity = intensity * pulse;
+        lightRef.current.intensity =
+            intensity * pulse;
     });
 
     return (
         <group position={position}>
-            {/* Bóng đèn */}
             <mesh>
                 <boxGeometry args={[1.4, 0.06, 0.3]} />
+
                 <meshBasicMaterial
                     color={color}
                     toneMapped={false}
                 />
             </mesh>
 
-            {/* Ánh sáng thực */}
             <pointLight
                 ref={lightRef}
                 color={color}
                 intensity={intensity}
-                distance={13}
+                distance={distance}
                 decay={1.5}
+                castShadow={false}
             />
         </group>
     );
 }
 
 export default function HospitalLighting() {
-    const lights: [number, number, number][] = [
-        [0, 2.9, -10],
-        [0, 2.9, -3],
-        [0, 2.9, 4],
-        [0, 2.9, 11],
+    const corridorLights: [number, number, number][] = [
+        [0, 2.85, -20],
+        [0, 2.85, -12],
+        [0, 2.85, -4],
+        [0, 2.85, 4],
+        [0, 2.85, 12],
+        [0, 2.85, 20],
+    ];
+
+    const roomLights: [number, number, number][] = [
+        [-10.5, 2.75, -16],
+        [10.5, 2.75, -16],
+        [-10.5, 2.75, 0],
+        [10.5, 2.75, 0],
+        [-10.5, 2.75, 16],
+        [10.5, 2.75, 16],
     ];
 
     return (
         <group name="HospitalLighting">
-            {lights.map((position, index) => (
+
+            {/* MAIN CORRIDOR */}
+            {corridorLights.map((position, index) => (
                 <FlickerLight
-                    key={index}
+                    key={`corridor-${index}`}
                     position={position}
-                    intensity={index === 1 ? 2.8 : 3.5}
+                    intensity={index === 2 ? 2.2 : 2.8}
+                    distance={13}
                 />
             ))}
 
-            {/* Đèn đỏ khẩn cấp */}
+            {/* SIDE ROOMS */}
+            {roomLights.map((position, index) => (
+                <FlickerLight
+                    key={`room-${index}`}
+                    position={position}
+                    intensity={1.4}
+                    distance={9}
+                />
+            ))}
+
+            {/* EMERGENCY RED LIGHT */}
             <pointLight
-                position={[0, 2.6, -12.2]}
+                position={[0, 2.6, -22]}
                 color="#ff2020"
                 intensity={2}
-                distance={8}
+                distance={9}
                 decay={1.5}
             />
 
-            <mesh position={[0, 2.95, -12.2]}>
+            <mesh position={[0, 2.95, -22]}>
                 <boxGeometry args={[0.7, 0.08, 0.25]} />
+
                 <meshBasicMaterial
                     color="#ff2424"
                     toneMapped={false}
                 />
             </mesh>
+
         </group>
     );
 }

@@ -1,8 +1,13 @@
-
 "use client";
 
-import { useEffect } from "react";
-import { useThree } from "@react-three/fiber";
+import {
+    useEffect,
+} from "react";
+
+import {
+    useThree,
+} from "@react-three/fiber";
+
 import * as THREE from "three";
 
 export default function HospitalAtmosphere() {
@@ -13,8 +18,8 @@ export default function HospitalAtmosphere() {
 
         scene.fog = new THREE.Fog(
             new THREE.Color("#303944"),
-            22,
-            55,
+            24,
+            62,
         );
 
         return () => {

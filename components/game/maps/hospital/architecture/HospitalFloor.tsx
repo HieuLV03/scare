@@ -1,8 +1,10 @@
-
 "use client";
 
 import * as THREE from "three";
-import { HOSPITAL_LAYOUT } from "@/shared/maps/hospital-layout";
+
+import {
+    HOSPITAL_LAYOUT,
+} from "@/shared/maps/hospital-layout";
 
 interface Props {
     floorMaterial: THREE.Material;
@@ -15,11 +17,11 @@ export default function HospitalFloor({
 }: Props) {
     const tileSize = 2;
 
-    const columns = Math.ceil(
+    const columns = Math.floor(
         HOSPITAL_LAYOUT.width / tileSize,
     );
 
-    const rows = Math.ceil(
+    const rows = Math.floor(
         HOSPITAL_LAYOUT.depth / tileSize,
     );
 
@@ -43,6 +45,7 @@ export default function HospitalFloor({
 
             {/* TILE GROUT */}
             <group name="FloorGrout">
+
                 {Array.from({ length: columns + 1 }).map(
                     (_, index) => {
                         const x =
@@ -90,8 +93,8 @@ export default function HospitalFloor({
                         );
                     },
                 )}
-            </group>
 
+            </group>
         </group>
     );
 }

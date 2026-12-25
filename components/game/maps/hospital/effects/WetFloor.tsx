@@ -4,51 +4,29 @@
 import { useMemo } from "react";
 import * as THREE from "three";
 
-import { HOSPITAL_LAYOUT } from "@/shared/maps/hospital-layout";
-
 // ======================================================
-// WET FLOOR MATERIAL
-// ======================================================
-
-function createWetFloorMaterial() {
-    return new THREE.MeshPhysicalMaterial({
-        color: "#747b7c",
-
-        roughness: 0.16,
-        metalness: 0.08,
-
-        clearcoat: 1,
-        clearcoatRoughness: 0.08,
-
-        envMapIntensity: 1.2,
-
-        transparent: false,
-    });
-}
-
-// ======================================================
-// WATER PUDDLE MATERIAL
+// WATER MATERIAL
 // ======================================================
 
 function createWaterMaterial() {
     return new THREE.MeshPhysicalMaterial({
-        color: "#a5b1b5",
+        color: "#89999d",
+        roughness: 0.24,
+        metalness: 0.04,
 
-        roughness: 0.08,
-        metalness: 0.12,
-
-        clearcoat: 1,
-        clearcoatRoughness: 0.04,
+        clearcoat: 0.65,
+        clearcoatRoughness: 0.18,
 
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.32,
 
         depthWrite: false,
+        side: THREE.DoubleSide,
     });
 }
 
 // ======================================================
-// PROCEDURAL WATER PUDDLES
+// PUDDLE GEOMETRY
 // ======================================================
 
 function createPuddleGeometry(
@@ -67,11 +45,6 @@ function createPuddleGeometry(
 // ======================================================
 
 export default function WetFloor() {
-    const wetMaterial = useMemo(
-        () => createWetFloorMaterial(),
-        [],
-    );
-
     const waterMaterial = useMemo(
         () => createWaterMaterial(),
         [],
@@ -138,43 +111,24 @@ export default function WetFloor() {
 
     return (
         <group name="HospitalWetFloor">
-
-            {/* WET SURFACE */}
-            <mesh
-                name="WetFloorSurface"
-                position={[0, 0.012, 0]}
-                rotation={[-Math.PI / 2, 0, 0]}
-                material={wetMaterial}
-            >
-                <planeGeometry
-                    args={[
-                        HOSPITAL_LAYOUT.width - 0.5,
-                        HOSPITAL_LAYOUT.depth - 0.5,
+            {puddles.map((puddle, index) => (
+                <mesh
+                    key={index}
+                    geometry={geometries[index]}
+                    position={[
+                        puddle.x,
+                        0.035,
+                        puddle.z,
                     ]}
+                    rotation={[
+                        -Math.PI / 2,
+                        0,
+                        puddle.rotation,
+                    ]}
+                    material={waterMaterial}
+                    receiveShadow
                 />
-            </mesh>
-
-            {/* WATER PUDDLES */}
-            <group name="WaterPuddles">
-                {puddles.map((puddle, index) => (
-                    <mesh
-                        key={index}
-                        geometry={geometries[index]}
-                        position={[
-                            puddle.x,
-                            0.023,
-                            puddle.z,
-                        ]}
-                        rotation={[
-                            -Math.PI / 2,
-                            0,
-                            puddle.rotation,
-                        ]}
-                        material={waterMaterial}
-                    />
-                ))}
-            </group>
-
+            ))}
         </group>
     );
 }

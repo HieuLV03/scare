@@ -51,73 +51,38 @@ export default function CameraController({ target }: Props) {
     // CAMERA UPDATE
     // ========================================================
 
-    useFrame((_, delta) => {
-        const player = target.current;
+useFrame(() => {
+    const player = target.current;
 
-        if (!player) return;
+    if (!player) return;
 
-        const { yaw, pitch } = useCameraStore.getState();
+    const { yaw, pitch } = useCameraStore.getState();
 
-        const safePitch = Math.max(
-            MIN_PITCH,
-            Math.min(MAX_PITCH, pitch)
-        );
+    const safePitch = Math.max(
+        MIN_PITCH,
+        Math.min(MAX_PITCH, pitch),
+    );
 
-        // Luôn bật góc nhìn thứ nhất.
-        useCameraViewStore
-            .getState()
-            .setFirstPerson(true);
+    const distance = FIRST_PERSON_LOOK_DISTANCE;
 
-        // ====================================================
-        // CAMERA POSITION
-        // ====================================================
+    lookTarget.set(
+        camera.position.x -
+            Math.sin(yaw) *
+            Math.cos(safePitch) *
+            distance,
 
-        const desiredPosition = new Vector3(
-            player.position.x,
-            player.position.y + FIRST_PERSON_HEIGHT,
-            player.position.z
-        );
+        camera.position.y +
+            Math.sin(-safePitch) * distance,
 
-        // ====================================================
-        // CAMERA LOOK DIRECTION
-        // ====================================================
+        camera.position.z +
+            Math.cos(yaw) *
+            Math.cos(safePitch) *
+            distance,
+    );
 
-        lookTarget.set(
-            desiredPosition.x -
-                Math.sin(yaw) *
-                Math.cos(safePitch) *
-                FIRST_PERSON_LOOK_DISTANCE,
-
-            desiredPosition.y +
-                Math.sin(-safePitch) *
-                FIRST_PERSON_LOOK_DISTANCE,
-
-            desiredPosition.z +
-                Math.cos(yaw) *
-                Math.cos(safePitch) *
-                FIRST_PERSON_LOOK_DISTANCE
-        );
-
-        // ====================================================
-        // SMOOTH CAMERA
-        // ====================================================
-
-        const smooth =
-            1 - Math.exp(-SMOOTH_SPEED * delta);
-
-        camera.position.lerp(
-            desiredPosition,
-            smooth
-        );
-
-        // ====================================================
-        // CAMERA ROTATION
-        // ====================================================
-
-        camera.up.set(0, 1, 0);
-
-        camera.lookAt(lookTarget);
-    });
+    camera.up.set(0, 1, 0);
+    camera.lookAt(lookTarget);
+});
 
     return null;
 }

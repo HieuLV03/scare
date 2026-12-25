@@ -17,7 +17,7 @@ type Props = {
     position?: [number, number, number];
     rotation?: number;
     hp?: number;
-headRef?: RefObject<Bone | null>;
+    headRef?: RefObject<Bone | null>;
     appearance?: PlayerAppearance;
     firstPerson?: boolean; // THÊM DÒNG NÀY
 
@@ -43,8 +43,7 @@ export default function Player({
     rotation = 0,
     hp = 100,
     appearance = DEFAULT_APPEARANCE,
-        firstPerson = false, // THÊM DÒNG NÀY
-
+    firstPerson = false,
     moving = false,
     movingBackward = false,
     running = false,
@@ -68,9 +67,8 @@ export default function Player({
         <group position={position}>
             <group rotation={[0, rotation, 0]}>
                 <Character3D
-                        headRef={headRef}
-    firstPerson={firstPerson} // THÊM DÒNG NÀY
-
+                    headRef={headRef}
+                    firstPerson={firstPerson}
                     hp={hp}
                     moving={moving}
                     movingBackward={movingBackward}

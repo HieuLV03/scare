@@ -49,7 +49,7 @@ import WeaponModel from "../weapons/WeaponModel";
 
 const MODEL_PATH = "/models/character/character.glb";
 
-const MODEL_SCALE = 1;
+const MODEL_SCALE = .5;
 
 const HELD_WEAPON_POSES = {
     // Súng khi đứng yên
