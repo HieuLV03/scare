@@ -49,7 +49,7 @@ import WeaponModel from "../weapons/WeaponModel";
 
 const MODEL_PATH = "/models/character/character.glb";
 
-const MODEL_SCALE = 1.2;
+const MODEL_SCALE = 1;
 
 const HELD_WEAPON_POSES = {
     // Súng khi đứng yên
@@ -1076,12 +1076,17 @@ const rifleArmBones = useMemo(() => ({
             "mixamorig:RightHand",
             "mixamorigRightHand",
         ]);
+console.log("[Character3D] MODEL DIMENSIONS:", {
+    width: size.x,
+    height: size.y,
+    depth: size.z,
 
-        console.log("[Character3D] Model size:", {
-            x: size.x,
-            y: size.y,
-            z: size.z,
-        });
+    minY: box.min.y,
+    maxY: box.max.y,
+
+    modelScale: MODEL_SCALE,
+    actualHeight: size.y * MODEL_SCALE,
+});
 
         console.log(
             "[Character3D] Right hand:",

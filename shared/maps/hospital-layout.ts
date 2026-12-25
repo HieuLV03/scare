@@ -100,7 +100,8 @@ export const HOSPITAL_DOORS: HospitalDoor[] = [
 
 // Khoảng trống tường lớn hơn cánh cửa một chút để nhân vật đi qua.
 const DOOR_OPENING_WIDTH = 1.55;
-
+const HOSPITAL_WALL_HEIGHT = 3.5;
+const HOSPITAL_WALL_CENTER_Y = HOSPITAL_WALL_HEIGHT / 2;
 // ======================================================
 // SPLIT WALLS AROUND DOORS
 // ======================================================
@@ -108,70 +109,60 @@ const DOOR_OPENING_WIDTH = 1.55;
 function createCorridorWalls(): HospitalWall[] {
     const result: HospitalWall[] = [];
 
-    const wallZPositions = [-16, -8, 0, 8, 16];
+    const wallMinZ = -19.85;
+    const wallMaxZ = 19.85;
 
-    for (let i = 0; i < wallZPositions.length; i++) {
-        const centerZ = wallZPositions[i];
+    for (const side of ["left", "right"] as const) {
+        const wallX = side === "left" ? -3 : 3;
 
-        for (const side of ["left", "right"] as const) {
-            const wall: HospitalWall = {
-                id: `corridor-${side}-${i}`,
-                x: side === "left" ? -3 : 3,
-                y: 1.5,
-                z: centerZ,
-                width: 0.25,
-                height: 3,
-                depth: 3.8,
-            };
+        const baseWall: HospitalWall = {
+            id: `corridor-${side}`,
+            x: wallX,
+            y: 1.5,
+            z: 0,
+            width: 0.3,
+            height: 3,
+            depth: 0,
+        };
 
-            const wallMinZ = wall.z - wall.depth / 2;
-            const wallMaxZ = wall.z + wall.depth / 2;
+        const openings = HOSPITAL_DOORS
+            .filter((door) => Math.abs(door.x - wallX) < 0.001)
+            .map((door) => ({
+                min: door.z - DOOR_OPENING_WIDTH / 2,
+                max: door.z + DOOR_OPENING_WIDTH / 2,
+            }))
+            .sort((a, b) => a.min - b.min);
 
-            const openings = HOSPITAL_DOORS
-                .filter((door) => (
-                    Math.abs(door.x - wall.x) < 0.001
-                ))
-                .map((door) => ({
-                    min: door.z - DOOR_OPENING_WIDTH / 2,
-                    max: door.z + DOOR_OPENING_WIDTH / 2,
-                }))
-                .filter((opening) => (
-                    opening.max > wallMinZ &&
-                    opening.min < wallMaxZ
-                ))
-                .sort((a, b) => a.min - b.min);
+        let cursor = wallMinZ;
+        let segmentIndex = 0;
 
-            let cursor = wallMinZ;
-            let segmentIndex = 0;
+        for (const opening of openings) {
+            const openingMin = Math.max(opening.min, wallMinZ);
+            const openingMax = Math.min(opening.max, wallMaxZ);
 
-            for (const opening of openings) {
-                const openingMin = Math.max(opening.min, wallMinZ);
-                const openingMax = Math.min(opening.max, wallMaxZ);
-
-                if (openingMin > cursor) {
-                    const depth = openingMin - cursor;
-
-                    result.push({
-                        ...wall,
-                        id: `${wall.id}-segment-${segmentIndex++}`,
-                        z: cursor + depth / 2,
-                        depth,
-                    });
-                }
-
-                cursor = Math.max(cursor, openingMax);
-            }
-
-            if (cursor < wallMaxZ) {
-                const depth = wallMaxZ - cursor;
+            if (openingMin > cursor) {
+                const depth = openingMin - cursor;
 
                 result.push({
-                    ...wall,
-                    id: `${wall.id}-segment-${segmentIndex}`,
+                    ...baseWall,
+                    id: `${baseWall.id}-${segmentIndex++}`,
                     z: cursor + depth / 2,
                     depth,
                 });
             }
+
+            cursor = Math.max(cursor, openingMax);
+        }
+
+        if (cursor < wallMaxZ) {
+            const depth = wallMaxZ - cursor;
+
+            result.push({
+                ...baseWall,
+                id: `${baseWall.id}-${segmentIndex}`,
+                z: cursor + depth / 2,
+                depth,
+            });
         }
     }
 

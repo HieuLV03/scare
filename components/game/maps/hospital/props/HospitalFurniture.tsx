@@ -2,11 +2,12 @@
 "use client";
 
 import * as THREE from "three";
+import { HOSPITAL_LAYOUT } from "@/shared/maps/hospital-layout";
 
 const metal = new THREE.MeshStandardMaterial({
     color: "#555b5c",
-    metalness: 0.78,
-    roughness: 0.48,
+    metalness: 0.65,
+    roughness: 0.65,
 });
 
 const mattress = new THREE.MeshStandardMaterial({
@@ -19,51 +20,79 @@ const dirtyWhite = new THREE.MeshStandardMaterial({
     roughness: 0.95,
 });
 
-function HospitalBed({
-    position,
-}: {
-    position: [number, number, number];
-}) {
+const cabinetMaterial = new THREE.MeshStandardMaterial({
+    color: "#53585a",
+    metalness: 0.35,
+    roughness: 0.75,
+});
+
+const receptionMaterial = new THREE.MeshStandardMaterial({
+    color: "#45413d",
+    roughness: 0.82,
+});
+
+type Obstacle = (typeof HOSPITAL_LAYOUT.obstacles)[number];
+
+function HospitalBed({ obstacle }: { obstacle: Obstacle }) {
+    const width = obstacle.width;
+    const depth = obstacle.depth;
+
+    // Giữ nội thất thấp, gọn và đúng kích thước obstacle.
+    const bedWidth = width * 0.9;
+    const bedDepth = depth * 0.88;
+
     return (
-        <group position={position} name="HospitalBed">
-
-            {/* METAL FRAME */}
-            <mesh position={[0, 0.48, 0]} material={metal}>
-                <boxGeometry args={[1.9, 0.12, 2.9]} />
+        <group
+            name={`HospitalBed-${obstacle.id}`}
+            position={[obstacle.x, 0, obstacle.z]}
+        >
+            {/* Khung giường */}
+            <mesh position={[0, 0.38, 0]} material={metal}>
+                <boxGeometry args={[bedWidth, 0.1, bedDepth]} />
             </mesh>
 
-            {/* MATTRESS */}
-            <mesh position={[0, 0.62, 0]} material={mattress}>
-                <boxGeometry args={[1.8, 0.2, 2.75]} />
+            {/* Nệm */}
+            <mesh position={[0, 0.51, 0]} material={mattress}>
+                <boxGeometry args={[
+                    bedWidth * 0.94,
+                    0.16,
+                    bedDepth * 0.94,
+                ]} />
             </mesh>
 
-            {/* PILLOW */}
+            {/* Gối */}
             <mesh
-                position={[0, 0.76, -0.95]}
+                position={[0, 0.62, -bedDepth * 0.31]}
                 material={dirtyWhite}
             >
-                <boxGeometry args={[1.1, 0.12, 0.48]} />
+                <boxGeometry args={[
+                    bedWidth * 0.55,
+                    0.07,
+                    bedDepth * 0.16,
+                ]} />
             </mesh>
 
-            {/* HEADBOARD */}
-            <mesh position={[0, 0.82, -1.45]} material={metal}>
-                <boxGeometry args={[1.95, 0.45, 0.08]} />
+            {/* Đầu giường */}
+            <mesh
+                position={[0, 0.68, -bedDepth / 2]}
+                material={metal}
+            >
+                <boxGeometry args={[bedWidth, 0.3, 0.06]} />
             </mesh>
 
-            {/* FOOTBOARD */}
-            <mesh position={[0, 0.75, 1.45]} material={metal}>
-                <boxGeometry args={[1.95, 0.32, 0.08]} />
-            </mesh>
-
-            {/* LEGS */}
-            {[-0.82, 0.82].map((x) =>
-                [-1.25, 1.25].map((z) => (
+            {/* Chân giường */}
+            {[-1, 1].map((x) =>
+                [-1, 1].map((z) => (
                     <mesh
                         key={`${x}-${z}`}
-                        position={[x, 0.22, z]}
+                        position={[
+                            x * bedWidth * 0.4,
+                            0.19,
+                            z * bedDepth * 0.4,
+                        ]}
                         material={metal}
                     >
-                        <boxGeometry args={[0.09, 0.44, 0.09]} />
+                        <boxGeometry args={[0.07, 0.38, 0.07]} />
                     </mesh>
                 )),
             )}
@@ -71,96 +100,181 @@ function HospitalBed({
     );
 }
 
-function OperationTable() {
+function OperationTable({ obstacle }: { obstacle: Obstacle }) {
     return (
-        <group position={[-7.2, 0, 7]}>
-            <mesh position={[0, 0.95, 0]} material={metal}>
-                <boxGeometry args={[2.1, 0.18, 3]} />
+        <group
+            name="OperationTable"
+            position={[obstacle.x, 0, obstacle.z]}
+        >
+            <mesh position={[0, 0.82, 0]} material={metal}>
+                <boxGeometry args={[
+                    obstacle.width * 0.95,
+                    0.14,
+                    obstacle.depth * 0.95,
+                ]} />
             </mesh>
 
-            <mesh position={[0, 1.08, 0]}>
-                <boxGeometry args={[1.95, 0.12, 2.85]} />
+            <mesh position={[0, 0.94, 0]}>
+                <boxGeometry args={[
+                    obstacle.width * 0.9,
+                    0.1,
+                    obstacle.depth * 0.9,
+                ]} />
                 <meshStandardMaterial
                     color="#888e8d"
-                    roughness={0.55}
-                    metalness={0.3}
+                    roughness={0.6}
+                    metalness={0.25}
                 />
             </mesh>
 
-            <mesh position={[0, 0.45, 0]} material={metal}>
-                <boxGeometry args={[0.16, 0.9, 0.16]} />
+            <mesh position={[0, 0.4, 0]} material={metal}>
+                <boxGeometry args={[0.14, 0.8, 0.14]} />
             </mesh>
 
-            <mesh position={[0, 0.1, 0]} material={metal}>
-                <boxGeometry args={[1.1, 0.12, 1.1]} />
+            <mesh position={[0, 0.08, 0]} material={metal}>
+                <boxGeometry args={[
+                    obstacle.width * 0.5,
+                    0.12,
+                    obstacle.depth * 0.5,
+                ]} />
             </mesh>
         </group>
     );
 }
 
-function StorageCabinet() {
+function StorageCabinet({ obstacle }: { obstacle: Obstacle }) {
     return (
-        <group position={[8.8, 1, 7]}>
-            <mesh>
-                <boxGeometry args={[1.2, 2, 2.2]} />
-                <meshStandardMaterial
-                    color="#53585a"
-                    metalness={0.55}
-                    roughness={0.7}
-                />
+        <group
+            name="StorageCabinet"
+            position={[obstacle.x, obstacle.height / 2, obstacle.z]}
+        >
+            <mesh material={cabinetMaterial}>
+                <boxGeometry args={[
+                    obstacle.width,
+                    obstacle.height,
+                    obstacle.depth,
+                ]} />
             </mesh>
 
-            {[0.4, 1, 1.6].map((y) => (
-                <mesh key={y} position={[0.61, y - 1, 0]}>
-                    <boxGeometry args={[0.035, 0.045, 0.08]} />
-                    <meshStandardMaterial color="#b2a58b" metalness={0.7}/>
-                </mesh>
-            ))}
+            {/* Tay nắm */}
+            <mesh
+                position={[obstacle.width / 2 + 0.02, 0, 0]}
+                material={metal}
+            >
+                <boxGeometry args={[0.035, 0.12, 0.06]} />
+            </mesh>
         </group>
     );
 }
 
-function ReceptionCounter() {
+function ReceptionCounter({ obstacle }: { obstacle: Obstacle }) {
     return (
-        <group position={[0, 0.6, 12]}>
-            <mesh>
-                <boxGeometry args={[5, 1.2, 0.9]} />
-                <meshStandardMaterial
-                    color="#45413d"
-                    roughness={0.82}
-                />
+        <group
+            name="ReceptionCounter"
+            position={[obstacle.x, 0, obstacle.z]}
+        >
+            <mesh
+                position={[0, obstacle.height / 2, 0]}
+                material={receptionMaterial}
+            >
+                <boxGeometry args={[
+                    obstacle.width,
+                    obstacle.height,
+                    obstacle.depth,
+                ]} />
             </mesh>
 
-            <mesh position={[0, 0.62, -0.05]}>
-                <boxGeometry args={[5.1, 0.08, 1]} />
-                <meshStandardMaterial
-                    color="#77716a"
-                    roughness={0.5}
-                />
-            </mesh>
-
-            <mesh position={[0, 1.08, -0.18]}>
-                <boxGeometry args={[0.8, 0.5, 0.08]} />
-                <meshStandardMaterial
-                    color="#171c20"
-                    metalness={0.3}
-                />
+            <mesh
+                position={[0, obstacle.height + 0.04, 0]}
+                material={metal}
+            >
+                <boxGeometry args={[
+                    obstacle.width + 0.08,
+                    0.08,
+                    obstacle.depth + 0.08,
+                ]} />
             </mesh>
         </group>
+    );
+}
+
+function OtherObstacle({ obstacle }: { obstacle: Obstacle }) {
+    return (
+        <mesh
+            name={obstacle.id}
+            position={[obstacle.x, obstacle.y, obstacle.z]}
+        >
+            <boxGeometry args={[
+                obstacle.width,
+                obstacle.height,
+                obstacle.depth,
+            ]} />
+            <meshStandardMaterial
+                color="#62615c"
+                roughness={0.85}
+            />
+        </mesh>
     );
 }
 
 export default function HospitalFurniture() {
     return (
         <group name="HospitalFurniture">
-            <HospitalBed position={[-7.2, 0, -6.5]} />
-            <HospitalBed position={[7.2, 0, -6.5]} />
+            {HOSPITAL_LAYOUT.obstacles.map((obstacle) => {
+                const id = obstacle.id.toLowerCase();
 
-            <OperationTable />
+                if (id.includes("bed")) {
+                    return (
+                        <HospitalBed
+                            key={obstacle.id}
+                            obstacle={obstacle}
+                        />
+                    );
+                }
 
-            <StorageCabinet />
+                if (
+                    id.includes("operation") ||
+                    id.includes("surgery")
+                ) {
+                    return (
+                        <OperationTable
+                            key={obstacle.id}
+                            obstacle={obstacle}
+                        />
+                    );
+                }
 
-            <ReceptionCounter />
+                if (
+                    id.includes("cabinet") ||
+                    id.includes("storage")
+                ) {
+                    return (
+                        <StorageCabinet
+                            key={obstacle.id}
+                            obstacle={obstacle}
+                        />
+                    );
+                }
+
+                if (
+                    id.includes("reception") ||
+                    id.includes("counter")
+                ) {
+                    return (
+                        <ReceptionCounter
+                            key={obstacle.id}
+                            obstacle={obstacle}
+                        />
+                    );
+                }
+
+                return (
+                    <OtherObstacle
+                        key={obstacle.id}
+                        obstacle={obstacle}
+                    />
+                );
+            })}
         </group>
     );
 }
