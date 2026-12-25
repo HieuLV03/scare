@@ -70,7 +70,38 @@ const MAX_CAMERA_PITCH = 1.52;
     const room = useMultiplayerStore(
         (state) => state.room,
     );
+useEffect(() => {
+    if (!room) return;
 
+    const removeAttackListener = room.onMessage(
+        "attackPerformed",
+        (message: any) => {
+            console.log("[ATTACK PERFORMED]", {
+                ...message,
+            });
+        },
+    );
+
+    const removeDamagedListener = room.onMessage(
+        "scareObjectDamaged",
+        (message: any) => {
+            console.log("[SCARE OBJECT DAMAGED]", message);
+        },
+    );
+
+    const removeDestroyedListener = room.onMessage(
+        "scareObjectDestroyed",
+        (message: any) => {
+            console.log("[SCARE OBJECT DESTROYED]", message);
+        },
+    );
+
+    return () => {
+        removeAttackListener();
+        removeDamagedListener();
+        removeDestroyedListener();
+    };
+}, [room]);
     const [weaponType, setWeaponType] = useState("");
 const pickedUpIdsRef = useRef<Set<string>>(new Set());
     const [hp, setHp] = useState(100);
@@ -119,7 +150,15 @@ const handleAttack = () => {
     const isRifle = hasRifle;
     const aim = useAimStore.getState();
 
-    // Xoay thân nhân vật về hướng tâm ngắm.
+    console.log("[HUD ATTACK]", {
+        action: isRifle ? "shoot" : "punch",
+        weaponType,
+        origin: aim.origin,
+        direction: aim.direction,
+        sessionId: room.sessionId,
+    });
+
+    // Yêu cầu xoay nhân vật theo hướng ngắm.
     window.dispatchEvent(
         new CustomEvent("scare:attack-aim", {
             detail: {
@@ -129,8 +168,6 @@ const handleAttack = () => {
     );
 
     if (isRifle) {
-        // LocalPlayerController sẽ tính điểm ngắm và
-        // hướng đạn thực tế từ đầu nòng súng.
         window.dispatchEvent(
             new CustomEvent("scare:request-bullet", {
                 detail: {
@@ -142,60 +179,81 @@ const handleAttack = () => {
             }),
         );
 
-        // Không gửi attack ở đây.
-        // GameHUD sẽ gửi sau khi nhận scare:bullet-trajectory.
+        console.log("[HUD] REQUEST BULLET");
         return;
     }
 
-    // Đấm vẫn gửi trực tiếp lên server.
+    // Kích hoạt animation đấm.
     usePunchStore.getState().triggerPunch();
+
+    console.log("[HUD] SENDING PUNCH TO SERVER", {
+        origin: aim.origin,
+        direction: aim.direction,
+        rotation: "Được xử lý từ trạng thái server",
+    });
 
     room.send("attack", {
         action: "punch",
         origin: aim.origin,
         direction: aim.direction,
-        
     });
 };
-
 
 
 useEffect(() => {
     if (!room) return;
 
-    const handleBulletTrajectory = (event: Event) => {
-      const customEvent = event as CustomEvent<{
-    origin?: { x: number; y: number; z: number };
-    direction?: { x: number; y: number; z: number };
-    target?: { x: number; y: number; z: number };
-    distance?: number;
-    range?: number;
-    weapon?: string;
-}>;
+const handleBulletTrajectory = (event: Event) => {
+    const customEvent = event as CustomEvent<{
+        origin?: { x: number; y: number; z: number };
+        direction?: { x: number; y: number; z: number };
+        distance?: number;
+    }>;
 
-        const trajectory = customEvent.detail;
-        const { origin, direction } = trajectory ?? {};
+    const trajectory = customEvent.detail;
+    const { origin, direction } = trajectory ?? {};
 
-        if (
-            !origin ||
-            !direction ||
-            ![origin.x, origin.y, origin.z,
-              direction.x, direction.y, direction.z].every(
-                Number.isFinite,
-            )
-        ) {
-            return;
-        }
+    if (
+        !origin ||
+        !direction ||
+        ![
+            origin.x, origin.y, origin.z,
+            direction.x, direction.y, direction.z,
+        ].every(Number.isFinite)
+    ) {
+        console.warn("[SHOOT] Invalid bullet trajectory", trajectory);
+        return;
+    }
 
-        room.send("attack", {
-            action: "shoot",
-            origin,
-            direction,
-            distance: trajectory.distance,
+    const length = Math.hypot(
+        direction.x,
+        direction.y,
+        direction.z,
+    );
 
-        });
+    if (length < 0.0001) {
+        console.warn("[SHOOT] Direction is zero");
+        return;
+    }
+
+    const normalizedDirection = {
+        x: direction.x / length,
+        y: direction.y / length,
+        z: direction.z / length,
     };
 
+    console.log("[SHOOT] Sending attack to server", {
+        origin,
+        direction: normalizedDirection,
+    });
+
+    room.send("attack", {
+        action: "shoot",
+        origin,
+        direction: normalizedDirection,
+        distance: trajectory.distance ?? 51,
+    });
+};
     window.addEventListener(
         "scare:bullet-trajectory",
         handleBulletTrajectory,

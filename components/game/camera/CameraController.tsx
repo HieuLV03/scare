@@ -1,11 +1,11 @@
 
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useCameraStore } from "@/stores/camera.store";
-import { useCameraViewStore } from "@/stores/camera-view.store";
 import { Vector3 } from "three";
+import { useCameraViewStore } from "@/stores/camera-view.store";
 import type { RefObject } from "react";
 import type { Group } from "three";
 
@@ -18,14 +18,10 @@ type Props = {
 // ============================================================
 
 const CAMERA_FOV = 75;
-
-const FIRST_PERSON_HEIGHT = 1.65;
 const FIRST_PERSON_LOOK_DISTANCE = 5;
 
 const MIN_PITCH = -1.2;
 const MAX_PITCH = 1.2;
-
-const SMOOTH_SPEED = 15;
 
 // ============================================================
 // CAMERA CONTROLLER
@@ -34,7 +30,10 @@ const SMOOTH_SPEED = 15;
 export default function CameraController({ target }: Props) {
     const { camera } = useThree();
 
-    const lookTarget = new Vector3();
+    const lookTarget = useMemo(
+        () => new Vector3(),
+        []
+    );
 
     // ========================================================
     // CAMERA FOV
@@ -46,43 +45,47 @@ export default function CameraController({ target }: Props) {
             camera.updateProjectionMatrix();
         }
     }, [camera]);
-
+useEffect(() => {
+    useCameraViewStore
+        .getState()
+        .setFirstPerson(true);
+}, []);
     // ========================================================
-    // CAMERA UPDATE
+    // CAMERA ROTATION ONLY
     // ========================================================
 
-useFrame(() => {
-    const player = target.current;
+    useFrame(() => {
+        if (!target.current) return;
 
-    if (!player) return;
+        const { yaw, pitch } = useCameraStore.getState();
 
-    const { yaw, pitch } = useCameraStore.getState();
+        const safePitch = Math.max(
+            MIN_PITCH,
+            Math.min(MAX_PITCH, pitch)
+        );
 
-    const safePitch = Math.max(
-        MIN_PITCH,
-        Math.min(MAX_PITCH, pitch),
-    );
+        // Không thay đổi camera.position ở đây.
+        // Vị trí camera do LocalPlayerController quản lý.
 
-    const distance = FIRST_PERSON_LOOK_DISTANCE;
+        lookTarget.set(
+            camera.position.x -
+                Math.sin(yaw) *
+                Math.cos(safePitch) *
+                FIRST_PERSON_LOOK_DISTANCE,
 
-    lookTarget.set(
-        camera.position.x -
-            Math.sin(yaw) *
-            Math.cos(safePitch) *
-            distance,
+            camera.position.y +
+                Math.sin(-safePitch) *
+                FIRST_PERSON_LOOK_DISTANCE,
 
-        camera.position.y +
-            Math.sin(-safePitch) * distance,
+            camera.position.z +
+                Math.cos(yaw) *
+                Math.cos(safePitch) *
+                FIRST_PERSON_LOOK_DISTANCE
+        );
 
-        camera.position.z +
-            Math.cos(yaw) *
-            Math.cos(safePitch) *
-            distance,
-    );
-
-    camera.up.set(0, 1, 0);
-    camera.lookAt(lookTarget);
-});
+        camera.up.set(0, 1, 0);
+        camera.lookAt(lookTarget);
+    });
 
     return null;
 }

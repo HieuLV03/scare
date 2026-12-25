@@ -102,19 +102,26 @@ useEffect(() => {
             },
         );
 
-        const unsubscribeDestroyed = room.onMessage(
-            "scareObjectDestroyed",
-            (data: {
-                objectId: string;
-                attackerId: string;
-            }) => {
-                console.log("[SCARE OBJECT] Destroyed:", data);
+   const unsubscribeDestroyed = room.onMessage(
+    "scareObjectDestroyed",
+    (data: {
+        objectId: string;
+        attackerId: string;
+        hp?: number;
+    }) => {
+        console.log("[SCARE OBJECT] Destroyed:", data);
 
-                if (data.objectId !== "scare-object-1") return;
+        if (data.objectId !== "scare-object-1") return;
 
-                setScareTrigger((previous) => previous + 1);
-            },
-        );
+        useScareObjectStore.setState({
+            hp: 0,
+            isDestroyed: true,
+            isHit: false,
+        });
+
+        setScareTrigger((previous) => previous + 1);
+    },
+);
 
         return () => {
             if (typeof unsubscribeDamaged === "function") {

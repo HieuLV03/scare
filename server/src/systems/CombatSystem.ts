@@ -147,9 +147,23 @@ console.log("[ATTACK ACCEPTED]", {
         const previousAttack =
             this.lastAttackAt.get(sessionId) ?? 0;
 
-        if (now - previousAttack < cooldown) return;
+if (now - previousAttack < cooldown) {
+    console.log("[ATTACK COOLDOWN]", {
+        sessionId,
+        elapsed: now - previousAttack,
+        cooldown,
+    });
 
-        this.lastAttackAt.set(sessionId, now);
+    return;
+}
+
+this.lastAttackAt.set(sessionId, now);
+
+console.log("[ATTACK PROCESSING]", {
+    sessionId,
+    action: message.action,
+    weapon,
+});
 
         if (isRifle) {
             this.handleRifleAttack(
@@ -158,10 +172,11 @@ console.log("[ATTACK ACCEPTED]", {
                 message,
             );
         } else {
-            this.handlePunchAttack(
-                sessionId,
-                attacker,
-            );
+         this.handlePunchAttack(
+    sessionId,
+    attacker,
+    message,
+);
         }
     }
 
@@ -270,157 +285,182 @@ private handleRifleAttack(
 }
 
 
-    // ========================================================
-    // PUNCH ATTACK
-    // ========================================================
 
-    private handlePunchAttack(
-        sessionId: string,
-        attacker: PlayerState,
-    ): void {
-        const forwardX = Math.sin(attacker.rotation);
-        const forwardZ = Math.cos(attacker.rotation);
+private handlePunchAttack(
+    sessionId: string,
+    attacker: PlayerState,
+    message: AttackMessage,
+): void {
+    // Ưu tiên hướng camera gửi từ client.
+    const direction = message.direction;
 
-        // Dùng object reference để TypeScript nhận diện
-        // chính xác giá trị được cập nhật trong callback.
-        const nearestRef: {
-            value: RayHit | null;
-        } = {
-            value: null,
-        };
+    let forwardX: number;
+    let forwardZ: number;
 
-        const checkTarget = (
-            type: TargetType,
-            id: string,
-            x: number,
-            z: number,
-        ): void => {
-            const dx = x - attacker.x;
-            const dz = z - attacker.z;
+    if (
+        this.isValidVec3(direction) &&
+        Math.hypot(direction.x, direction.z) > 0.0001
+    ) {
+        const horizontalLength = Math.hypot(
+            direction.x,
+            direction.z,
+        );
 
-            const distance = Math.hypot(dx, dz);
-
-            if (
-                distance > this.punchRange ||
-                distance < 0.0001
-            ) {
-                return;
-            }
-
-            const dot =
-                (dx / distance) * forwardX +
-                (dz / distance) * forwardZ;
-
-            // Chỉ đánh trúng mục tiêu phía trước.
-            if (dot < 0.45) return;
-
-            const currentNearest = nearestRef.value;
-
-            if (
-                currentNearest === null ||
-                distance < currentNearest.distance
-            ) {
-                nearestRef.value = {
-                    type,
-                    id,
-                    distance,
-                };
-            }
-        };
-
-        // Kiểm tra người chơi khác.
-        this.state.players.forEach((target, targetId) => {
-            if (targetId === sessionId || !target.alive) {
-                return;
-            }
-
-            checkTarget(
-                "player",
-                targetId,
-                target.x,
-                target.z,
-            );
-        });
-
-        // Kiểm tra zombie.
-        this.state.zombies.forEach((zombie, zombieId) => {
-            if (!zombie.alive) return;
-
-            checkTarget(
-                "zombie",
-                zombieId,
-                zombie.x,
-                zombie.z,
-            );
-        });
-
-        // Kiểm tra vật thể có thể phá hủy.
-        if (!this.scareObjectDestroyed) {
-            checkTarget(
-                "scareObject",
-                "scare-object",
-                this.scareObjectPosition.x,
-                this.scareObjectPosition.z,
-            );
-        }
-
-     const nearest = nearestRef.value;
-
-console.log("[PUNCH TARGET DEBUG]", {
-    attackerId: sessionId,
-    attackerPosition: {
-        x: attacker.x,
-        z: attacker.z,
-        rotation: attacker.rotation,
-    },
-    punchRange: this.punchRange,
-    target: nearest,
-    players: Array.from(this.state.players.entries()).map(
-        ([id, player]) => ({
-            id,
-            x: player.x,
-            z: player.z,
-            rotation: player.rotation,
-            hp: player.hp,
-            alive: player.alive,
-            distance: Math.hypot(
-                player.x - attacker.x,
-                player.z - attacker.z,
-            ),
-        }),
-    ),
-});
-
-this.broadcast("attackPerformed", {
-    playerId: sessionId,
-    action: "punch",
-    weapon: "punch",
-    hit: nearest !== null,
-    targetId: nearest?.id ?? null,
-    targetType: nearest?.type ?? null,
-});
-
-if (!nearest) return;
-
-        if (nearest.type === "player") {
-            this.damagePlayer(
-                sessionId,
-                nearest.id,
-                this.punchDamage,
-            );
-        } else if (nearest.type === "zombie") {
-            this.damageZombie(
-                sessionId,
-                nearest.id,
-                this.punchDamage,
-            );
-        } else {
-            this.damageScareObject(
-                sessionId,
-                this.punchDamage,
-            );
-        }
+        forwardX = direction.x / horizontalLength;
+        forwardZ = direction.z / horizontalLength;
+    } else {
+        // Dự phòng nếu client không gửi hướng hợp lệ.
+        forwardX = Math.sin(attacker.rotation);
+        forwardZ = Math.cos(attacker.rotation);
     }
+
+    const nearestRef: {
+        value: RayHit | null;
+    } = {
+        value: null,
+    };
+
+    const checkTarget = (
+        type: TargetType,
+        id: string,
+        x: number,
+        z: number,
+        targetRadius = 0,
+    ): void => {
+        const dx = x - attacker.x;
+        const dz = z - attacker.z;
+
+        const distance = Math.hypot(dx, dz);
+
+        if (distance < 0.0001) return;
+
+        const effectiveDistance = Math.max(
+            0,
+            distance - targetRadius,
+        );
+
+        if (effectiveDistance > this.punchRange) {
+            return;
+        }
+
+        const dot =
+            (dx / distance) * forwardX +
+            (dz / distance) * forwardZ;
+
+        // Góc đánh rộng hơn một chút để phù hợp với camera.
+        if (dot < 0.25) return;
+
+        const currentNearest = nearestRef.value;
+
+        if (
+            currentNearest === null ||
+            effectiveDistance < currentNearest.distance
+        ) {
+            nearestRef.value = {
+                type,
+                id,
+                distance: effectiveDistance,
+            };
+        }
+    };
+
+    // Người chơi khác.
+    this.state.players.forEach((target, targetId) => {
+        if (targetId === sessionId || !target.alive) {
+            return;
+        }
+
+        checkTarget(
+            "player",
+            targetId,
+            target.x,
+            target.z,
+            0.45,
+        );
+    });
+
+    // Zombie.
+    this.state.zombies.forEach((zombie, zombieId) => {
+        if (!zombie.alive) return;
+
+        checkTarget(
+            "zombie",
+            zombieId,
+            zombie.x,
+            zombie.z,
+            0.45,
+        );
+    });
+
+    // Scare object.
+    if (!this.scareObjectDestroyed) {
+        checkTarget(
+            "scareObject",
+            "scare-object-1",
+            this.scareObjectPosition.x,
+            this.scareObjectPosition.z,
+            this.scareObjectRadius,
+        );
+    }
+
+    const nearest = nearestRef.value;
+
+    console.log("[PUNCH TARGET DEBUG]", {
+        attackerId: sessionId,
+        attackerPosition: {
+            x: attacker.x,
+            z: attacker.z,
+            rotation: attacker.rotation,
+        },
+        receivedDirection: direction,
+        forward: {
+            x: forwardX,
+            z: forwardZ,
+        },
+        punchRange: this.punchRange,
+        target: nearest,
+    });
+
+    this.broadcast("attackPerformed", {
+        playerId: sessionId,
+        action: "punch",
+        weapon: "punch",
+        hit: nearest !== null,
+        targetId: nearest?.id ?? null,
+        targetType: nearest?.type ?? null,
+    });
+
+    if (!nearest) {
+        console.log("[PUNCH] MISS");
+        return;
+    }
+
+    console.log("[PUNCH] HIT", {
+        targetType: nearest.type,
+        targetId: nearest.id,
+        distance: nearest.distance,
+    });
+
+    if (nearest.type === "player") {
+        this.damagePlayer(
+            sessionId,
+            nearest.id,
+            this.punchDamage,
+        );
+    } else if (nearest.type === "zombie") {
+        this.damageZombie(
+            sessionId,
+            nearest.id,
+            this.punchDamage,
+        );
+    } else {
+        this.damageScareObject(
+            sessionId,
+            this.punchDamage,
+        );
+    }
+}
+
 
     // ========================================================
     // RAYCAST HIT DETECTION
@@ -515,12 +555,12 @@ if (!nearest) return;
 
         // Vật thể có thể phá hủy.
         if (!this.scareObjectDestroyed) {
-            testSphere(
-                "scareObject",
-                "scare-object",
-                this.scareObjectPosition,
-                this.scareObjectRadius,
-            );
+       testSphere(
+    "scareObject",
+    "scare-object-1",
+    this.scareObjectPosition,
+    this.scareObjectRadius,
+);
         }
 
         return nearestRef.value;
@@ -643,32 +683,52 @@ if (!nearest) return;
     // DESTRUCTIBLE OBJECT DAMAGE
     // ========================================================
 
-    private damageScareObject(
-        attackerId: string,
-        damage: number,
-    ): void {
-        if (this.scareObjectDestroyed) return;
+private damageScareObject(
+    attackerId: string,
+    damage: number,
+): void {
+    if (this.scareObjectDestroyed) return;
 
-        this.scareObjectHp = Math.max(
-            0,
-            this.scareObjectHp - damage,
-        );
+    const actualDamage = Math.min(
+        this.scareObjectHp,
+        damage,
+    );
 
-        this.broadcast("scareObjectDamaged", {
-            attackerId,
-            damage,
-            hp: this.scareObjectHp,
-            maxHp: this.scareObjectMaxHp,
-        });
+    this.scareObjectHp = Math.max(
+        0,
+        this.scareObjectHp - actualDamage,
+    );
 
-        if (this.scareObjectHp > 0) return;
+    console.log("[SCARE OBJECT] Damaged:", {
+        attackerId,
+        damage: actualDamage,
+        hp: this.scareObjectHp,
+        maxHp: this.scareObjectMaxHp,
+    });
 
-        this.scareObjectDestroyed = true;
+    this.broadcast("scareObjectDamaged", {
+        objectId: "scare-object-1",
+        attackerId,
+        damage: actualDamage,
+        hp: this.scareObjectHp,
+        maxHp: this.scareObjectMaxHp,
+        destroyed: this.scareObjectHp <= 0,
+    });
 
-        this.broadcast("scareObjectDestroyed", {
-            attackerId,
-        });
-    }
+    // Chưa hết HP: chỉ cập nhật thanh máu, không jumpscare.
+    if (this.scareObjectHp > 0) return;
+
+    // Đánh dấu đã phá hủy để không kích hoạt lần thứ hai.
+    this.scareObjectDestroyed = true;
+
+    console.log("[SCARE OBJECT] DESTROYED!");
+
+    this.broadcast("scareObjectDestroyed", {
+        objectId: "scare-object-1",
+        attackerId,
+        hp: 0,
+    });
+}
 
     // ========================================================
     // VALIDATION / HELPERS

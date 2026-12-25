@@ -6,7 +6,7 @@ import { usePunchStore } from "@/stores/punch.store";
 import type { RefObject } from "react";
 import type { Bone } from "three";
 
-import Character3D from "./Character3D";
+import Character3D from "./Character3D/Character3D";
 import { DEFAULT_APPEARANCE } from "./player.config";
 
 // ============================================================
