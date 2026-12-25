@@ -2,60 +2,61 @@
 import {
     HOSPITAL_LAYOUT,
     HOSPITAL_DOORS,
-} from "../hospital-layout";
+} from "../hospital-layout.js";
 
 import type {
     HospitalWall,
-} from "../hospital-layout";
+} from "../hospital-layout.js";
 
 import type {
     Vec3,
     CollisionTriangle,
+    CollisionResult,
     HospitalSpawnPoint,
-} from "./collision-types";
+} from "./collision-types.js";
 
 import {
     makeBoxTriangles,
-} from "./collision-geometry";
+} from "./collision-geometry.js";
 
 import {
     resolveHospitalPlayerCollision,
-} from "./collision-resolve";
+} from "./collision-resolve.js";
 
 import {
     canMoveTo,
     canMoveBetween,
-} from "./collision-check";
+} from "./collision-check.js";
 
 import {
     getHospitalGroundY,
-} from "./ground-check";
+} from "./ground-check.js";
 
 import {
     getHospitalSpawnPoints,
     getValidHospitalSpawnPosition,
-} from "./spawn-check";
+} from "./spawn-check.js";
 
 export type {
     Vec3,
     CollisionTriangle,
     CollisionResult,
     HospitalSpawnPoint,
-} from "./collision-types";
+} from "./collision-types.js";
 
 export {
     makeBoxTriangles,
     closestPointOnTriangle,
-} from "./collision-geometry";
+} from "./collision-geometry.js";
 
 export {
     resolveHospitalPlayerCollision,
-} from "./collision-resolve";
+} from "./collision-resolve.js";
 
 export {
     canMoveTo,
     canMoveBetween,
-} from "./collision-check";
+} from "./collision-check.js";
 
 export class HospitalCollision {
     private readonly staticCollisionBoxes: HospitalWall[];
@@ -78,7 +79,9 @@ export class HospitalCollision {
 
         // Tất cả cửa mặc định đóng.
         for (const door of HOSPITAL_DOORS) {
-            this.collisionBoxes.push(this.createDoorCollision(door));
+            this.collisionBoxes.push(
+                this.createDoorCollision(door),
+            );
         }
 
         this.triangles = this.collisionBoxes.flatMap(
@@ -86,15 +89,14 @@ export class HospitalCollision {
         );
     }
 
-    private createDoorCollision(door: typeof HOSPITAL_DOORS[number]): HospitalWall {
+    private createDoorCollision(
+        door: typeof HOSPITAL_DOORS[number],
+    ): HospitalWall {
         return {
             id: `door-collision-${door.id}`,
             x: door.x,
             y: door.y + door.height / 2,
             z: door.z,
-
-            // Cửa có rotation +/- 90 độ:
-            // chiều rộng nằm dọc trục Z.
             width: door.depth,
             height: door.height,
             depth: door.width,
@@ -112,9 +114,13 @@ export class HospitalCollision {
      * open = true: bỏ collision.
      * open = false: thêm collision.
      */
-    setDoorOpen(doorId: string, open: boolean): boolean {
+    setDoorOpen(
+        doorId: string,
+        open: boolean,
+    ): boolean {
         const door = HOSPITAL_DOORS.find(
-            (item) => item.id === doorId,
+            (item: typeof HOSPITAL_DOORS[number]) =>
+                item.id === doorId,
         );
 
         if (!door) return false;
@@ -129,6 +135,7 @@ export class HospitalCollision {
             this.openDoors.add(doorId);
         } else {
             this.openDoors.delete(doorId);
+
             this.collisionBoxes.push(
                 this.createDoorCollision(door),
             );
@@ -162,6 +169,7 @@ export class HospitalCollision {
             console.log("[SPAWN COLLISION TEST]", {
                 name: spawn.name,
                 position: { x, y, z },
+
                 canMoveTo: collision.canMoveTo(
                     x,
                     z,
@@ -169,6 +177,7 @@ export class HospitalCollision {
                     0,
                     1.8,
                 ),
+
                 groundY: collision.getGroundY(
                     x,
                     z,
@@ -193,10 +202,28 @@ export class HospitalCollision {
     ): Vec3 | null {
         return getValidHospitalSpawnPosition(
             spawn,
-            (x, z, maxY, drop) =>
-                this.getGroundY(x, z, maxY, drop),
-            (x, z, radius, y, height) =>
-                this.canMoveTo(x, z, radius, y, height),
+
+            (
+                x: number,
+                z: number,
+                maxY: number,
+                drop: number,
+            ) => this.getGroundY(x, z, maxY, drop),
+
+            (
+                x: number,
+                z: number,
+                radius: number,
+                y: number,
+                height: number,
+            ) => this.canMoveTo(
+                x,
+                z,
+                radius,
+                y,
+                height,
+            ),
+
             maxDrop,
         );
     }
@@ -234,14 +261,18 @@ export class HospitalCollision {
         return canMoveBetween(
             from,
             to,
-            (x, z, y) =>
-                this.canMoveTo(
-                    x,
-                    z,
-                    radius,
-                    y,
-                    height,
-                ),
+
+            (
+                x: number,
+                z: number,
+                y: number,
+            ) => this.canMoveTo(
+                x,
+                z,
+                radius,
+                y,
+                height,
+            ),
         );
     }
 
