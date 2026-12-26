@@ -113,6 +113,27 @@ const [nearbyDoor, setNearbyDoor] =
 
 const [isInteractingDoor, setIsInteractingDoor] =
     useState(false);
+
+// Khóa đồng bộ, tránh nhấn liên tục trước khi React render.
+const doorLockRef = useRef(false);
+
+// Lưu ID cửa đang chờ server xử lý.
+const pendingDoorIdRef = useRef<string | null>(null);
+
+// Timeout chống trường hợp server không phản hồi.
+const doorTimeoutRef = useRef<number | null>(null);
+
+const finishDoorInteraction = () => {
+    doorLockRef.current = false;
+    pendingDoorIdRef.current = null;
+
+    if (doorTimeoutRef.current !== null) {
+        window.clearTimeout(doorTimeoutRef.current);
+        doorTimeoutRef.current = null;
+    }
+
+    setIsInteractingDoor(false);
+};
     const [isPicking, setIsPicking] = useState(false);
 
     const [pickupMessage, setPickupMessage] = useState("");
@@ -919,53 +940,106 @@ const handleInteractDoor = () => {
     console.log("[DOOR CLIENT] BUTTON CLICKED", {
         nearbyDoor,
         isInteractingDoor,
+        locked: doorLockRef.current,
         hasRoom: Boolean(room),
         roomId: room?.roomId,
         sessionId: room?.sessionId,
     });
 
-    if (!room || !nearbyDoor || isInteractingDoor) {
-        console.log("[DOOR CLIENT] Cannot interact");
+    if (!room) {
+        console.warn("[DOOR CLIENT] Missing room");
         return;
     }
 
+    if (!nearbyDoor) {
+        console.warn("[DOOR CLIENT] No nearby door");
+        return;
+    }
+
+    if (doorLockRef.current) {
+        console.warn("[DOOR CLIENT] Request already pending", {
+            pendingDoorId: pendingDoorIdRef.current,
+        });
+        return;
+    }
+
+    const doorId = nearbyDoor.id;
+
+    // Khóa ngay lập tức, không đợi React render.
+    doorLockRef.current = true;
+    pendingDoorIdRef.current = doorId;
     setIsInteractingDoor(true);
 
     console.log("[DOOR CLIENT] SENDING interactDoor", {
-        doorId: nearbyDoor.id,
+        doorId,
         roomId: room.roomId,
         sessionId: room.sessionId,
     });
 
     try {
-        room.send("interactDoor", {
-            doorId: nearbyDoor.id,
-        });
+        room.send("interactDoor", { doorId });
+
+        // Nếu server không phản hồi, tự giải phóng khóa.
+        doorTimeoutRef.current = window.setTimeout(() => {
+            console.warn("[DOOR CLIENT] Server response timeout", {
+                doorId,
+                roomId: room.roomId,
+            });
+
+            finishDoorInteraction();
+        }, 3000);
+
     } catch (error) {
         console.error("[DOOR CLIENT] SEND ERROR", error);
-        setIsInteractingDoor(false);
-        return;
+        finishDoorInteraction();
     }
-
-    window.setTimeout(() => {
-        setIsInteractingDoor(false);
-    }, 2000);
 };
-
 
     // ========================================================
     // DETECT NEARBY WEAPON
     // ========================================================
 
 useEffect(() => {
-    if (!room) return;
+    if (!room) {
+        finishDoorInteraction();
+        return;
+    }
+
+    console.log("[DOOR CLIENT] Register door listeners", {
+        roomId: room.roomId,
+        sessionId: room.sessionId,
+    });
 
     const removeResultListener = room.onMessage(
         "doorInteractResult",
         (message: any) => {
             console.log("[DOOR CLIENT] Server response", message);
 
-            setIsInteractingDoor(false);
+            // Chỉ xử lý phản hồi của yêu cầu đang chờ.
+            if (
+                pendingDoorIdRef.current &&
+                message?.doorId !== pendingDoorIdRef.current
+            ) {
+                console.warn("[DOOR CLIENT] Response door ID mismatch", {
+                    pendingDoorId: pendingDoorIdRef.current,
+                    responseDoorId: message?.doorId,
+                });
+                return;
+            }
+
+            if (message?.success) {
+                console.log("[DOOR CLIENT] Door interaction SUCCESS", {
+                    doorId: message.doorId,
+                    open: message.open,
+                });
+            } else {
+                console.warn("[DOOR CLIENT] Door interaction REJECTED", {
+                    doorId: message?.doorId,
+                    reason: message?.reason,
+                });
+            }
+
+            finishDoorInteraction();
         },
     );
 
@@ -973,12 +1047,25 @@ useEffect(() => {
         "doorStateChanged",
         (message: any) => {
             console.log("[DOOR CLIENT] Door state changed", message);
+
+            // Nếu đúng cửa đang chờ, server đã xác nhận thay đổi.
+            if (
+                message?.doorId === pendingDoorIdRef.current
+            ) {
+                finishDoorInteraction();
+            }
         },
     );
 
     return () => {
         removeResultListener();
         removeChangedListener();
+
+        finishDoorInteraction();
+
+        console.log("[DOOR CLIENT] Remove door listeners", {
+            roomId: room.roomId,
+        });
     };
 }, [room]);
 

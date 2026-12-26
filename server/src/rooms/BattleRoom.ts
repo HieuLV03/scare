@@ -451,7 +451,14 @@ this.onMessage(
                 doorId,
                 nextOpen,
             );
-
+console.log("[DOOR SERVER] COLLISION RESULT", {
+    roomId: this.roomId,
+    sessionId: client.sessionId,
+    doorId,
+    nextOpen,
+    collisionUpdated,
+    currentOpen: door.open,
+});
         console.log("[DOOR SERVER] COLLISION RESULT", {
             doorId,
             nextOpen,
