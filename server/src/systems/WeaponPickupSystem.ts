@@ -6,7 +6,7 @@ import {
 
 import type { HospitalCollision } from "../../../shared/maps/hospital-collision/index.js";
 
-const PICKUP_DISTANCE = 2.8;
+const PICKUP_DISTANCE =2;
 
 type WeaponPickupSystemOptions = {
     state: BattleState;
@@ -203,9 +203,15 @@ handlePickup(sessionId: string): void {
         }
     });
 
-    if (!nearest || nearestDistance > PICKUP_DISTANCE) {
-        return;
-    }
+if (!nearest || nearestDistance > PICKUP_DISTANCE) {
+    console.log("[WEAPON PICKUP] No valid pickup:", {
+        sessionId,
+        nearestDistance,
+        maxDistance: PICKUP_DISTANCE,
+        pickupCount: this.state.weaponPickups.size,
+    });
+    return;
+}
 
     const pickup = nearest as WeaponPickupState;
 
