@@ -13,8 +13,7 @@ import {
 // ============================================================
 // CONFIG
 // ============================================================
-
-const ZOMBIE_COUNT = 5;
+const ZOMBIE_COUNT = 4;
 const ZOMBIE_SPEED = 1.8;
 const ZOMBIE_ATTACK_RANGE = 1.5;
 const ZOMBIE_DAMAGE = 1;
