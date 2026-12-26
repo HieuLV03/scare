@@ -468,165 +468,208 @@ private async tryStartGame(): Promise<void> {
     // ============================================================
 
 
+
 this.onMessage(
     "interactDoor",
     (client, message: { doorId?: string }) => {
         const doorId = String(message?.doorId ?? "");
 
-        const reject = (reason: string, extra = {}) => {
+        console.log("[DOOR SERVER] REQUEST RECEIVED", {
+            roomId: this.roomId,
+            sessionId: client.sessionId,
+            doorId,
+            roomStatus: this.state.roomStatus,
+            mapId: this.mapId,
+        });
+
+        const respond = (result: Record<string, unknown>) => {
+            try {
+                client.send("doorInteractResult", {
+                    doorId,
+                    ...result,
+                });
+
+                console.log("[DOOR SERVER] RESPONSE SENT", {
+                    roomId: this.roomId,
+                    sessionId: client.sessionId,
+                    doorId,
+                    ...result,
+                });
+            } catch (sendError) {
+                console.error(
+                    "[DOOR SERVER] RESPONSE SEND FAILED",
+                    sendError,
+                );
+            }
+        };
+
+        const reject = (
+            reason: string,
+            extra: Record<string, unknown> = {},
+        ) => {
             console.warn("[DOOR SERVER] REJECT", {
+                roomId: this.roomId,
                 sessionId: client.sessionId,
                 doorId,
                 reason,
                 ...extra,
             });
 
-            client.send("doorInteractResult", {
+            respond({
                 success: false,
-                doorId,
                 reason,
                 ...extra,
             });
         };
 
-        console.log("[DOOR SERVER] REQUEST RECEIVED", {
-            sessionId: client.sessionId,
-            doorId,
-            mapId: this.mapId,
-            gameOver: this.state.gameOver,
-            doorCount: this.state.doors.size,
-            collisionReady: Boolean(this.hospitalCollision),
-        });
+        try {
+            // 1. Kiểm tra bản đồ.
+            if (this.mapId !== "hospital") {
+                reject("not_hospital");
+                return;
+            }
 
-        if (this.mapId !== "hospital") {
-            reject("not_hospital");
-            return;
-        }
-// Chỉ cho phép mở/đóng cửa khi trận đấu đang diễn ra.
-if (this.state.roomStatus === "waiting") {
-    reject("game_not_started", {
-        roomStatus: this.state.roomStatus,
-        message: "Đang chờ chủ phòng bắt đầu trận đấu.",
-    });
-    return;
-}
+            // 2. Kiểm tra trạng thái trận đấu.
+            if (this.state.roomStatus !== "playing") {
+                reject("game_not_playing", {
+                    roomStatus: this.state.roomStatus,
+                });
+                return;
+            }
 
-if (
-    this.state.roomStatus !== "playing" ||
-    this.state.gameOver
-) {
-    reject("game_over", {
-        roomStatus: this.state.roomStatus,
-    });
-    return;
-}
-        const config = HOSPITAL_DOORS.find(
-            item => item.id === doorId,
-        );
+            if (this.state.gameOver) {
+                reject("game_over");
+                return;
+            }
 
-        if (!config) {
-            reject("invalid_door_id");
-            return;
-        }
+            // 3. Kiểm tra ID cửa.
+            const config = HOSPITAL_DOORS.find(
+                item => item.id === doorId,
+            );
 
-        const player = this.state.players.get(
-            client.sessionId,
-        );
+            if (!config) {
+                reject("invalid_door_id");
+                return;
+            }
 
-        if (!player || !player.alive) {
-            reject("invalid_player", {
-                found: Boolean(player),
-                alive: player?.alive,
+            // 4. Kiểm tra người chơi.
+            const player = this.state.players.get(
+                client.sessionId,
+            );
+
+            if (!player || !player.alive) {
+                reject("invalid_player", {
+                    playerFound: Boolean(player),
+                    alive: player?.alive ?? false,
+                });
+                return;
+            }
+
+            // 5. Kiểm tra cửa trong Schema.
+            const door = this.state.doors.get(doorId);
+
+            if (!door) {
+                reject("schema_door_missing", {
+                    doorKeys: Array.from(
+                        this.state.doors.keys(),
+                    ),
+                });
+                return;
+            }
+
+            // 6. Kiểm tra khoảng cách.
+            const distance = Math.hypot(
+                Number(player.x) - config.x,
+                Number(player.z) - config.z,
+            );
+
+            console.log("[DOOR SERVER] VALIDATION", {
+                doorId,
+                distance,
+                playerPosition: {
+                    x: player.x,
+                    y: player.y,
+                    z: player.z,
+                },
+                doorPosition: {
+                    x: config.x,
+                    y: config.y,
+                    z: config.z,
+                },
             });
-            return;
-        }
 
-        const door = this.state.doors.get(doorId);
+            if (distance > 2.5) {
+                reject("too_far", { distance });
+                return;
+            }
 
-        if (!door) {
-            reject("schema_door_missing", {
-                keys: Array.from(this.state.doors.keys()),
-            });
-            return;
-        }
+            // 7. Kiểm tra Collision.
+            if (!this.hospitalCollision) {
+                reject("collision_unavailable");
+                return;
+            }
 
-        const distance = Math.hypot(
-            Number(player.x) - config.x,
-            Number(player.z) - config.z,
-        );
+            // 8. Thay đổi trạng thái cửa.
+            const nextOpen = !door.open;
 
-        console.log("[DOOR SERVER] VALIDATION", {
-            playerPosition: {
-                x: player.x,
-                y: player.y,
-                z: player.z,
-            },
-            doorPosition: {
-                x: config.x,
-                y: config.y,
-                z: config.z,
-            },
-            distance,
-            currentOpen: door.open,
-        });
+            const collisionUpdated =
+                this.hospitalCollision.setDoorOpen(
+                    doorId,
+                    nextOpen,
+                );
 
-        if (distance > 2.5) {
-            reject("too_far", { distance });
-            return;
-        }
-
-        if (!this.hospitalCollision) {
-            reject("collision_unavailable");
-            return;
-        }
-
-        const nextOpen = !door.open;
-
-        const collisionUpdated =
-            this.hospitalCollision.setDoorOpen(
+            console.log("[DOOR SERVER] COLLISION RESULT", {
                 doorId,
                 nextOpen,
+                collisionUpdated,
+            });
+
+            if (!collisionUpdated) {
+                reject("collision_update_failed");
+                return;
+            }
+
+            // 9. Cập nhật Schema.
+            door.open = nextOpen;
+
+            // 10. Thông báo cho tất cả người chơi.
+            this.broadcast("doorStateChanged", {
+                doorId,
+                open: nextOpen,
+            });
+
+            // 11. Phản hồi cho người vừa tương tác.
+            respond({
+                success: true,
+                open: nextOpen,
+            });
+
+            console.log("[DOOR SERVER] SUCCESS", {
+                roomId: this.roomId,
+                doorId,
+                open: nextOpen,
+            });
+
+        } catch (error) {
+            console.error(
+                "[DOOR SERVER] HANDLER EXCEPTION",
+                {
+                    roomId: this.roomId,
+                    sessionId: client.sessionId,
+                    doorId,
+                    error,
+                },
             );
-console.log("[DOOR SERVER] COLLISION RESULT", {
-    roomId: this.roomId,
-    sessionId: client.sessionId,
-    doorId,
-    nextOpen,
-    collisionUpdated,
-    currentOpen: door.open,
-});
-        console.log("[DOOR SERVER] COLLISION RESULT", {
-            doorId,
-            nextOpen,
-            collisionUpdated,
-        });
 
-        if (!collisionUpdated) {
-            reject("collision_update_failed");
-            return;
+            reject("server_exception", {
+                error: error instanceof Error
+                    ? error.message
+                    : String(error),
+            });
         }
-
-        // Cập nhật trạng thái Schema.
-        door.open = nextOpen;
-
-        console.log("[DOOR SERVER] SUCCESS", {
-            doorId,
-            open: door.open,
-            schemaOpen: this.state.doors.get(doorId)?.open,
-        });
-
-        this.broadcast("doorStateChanged", {
-            doorId,
-            open: door.open,
-        });
-
-        client.send("doorInteractResult", {
-            success: true,
-            doorId,
-            open: door.open,
-        });
     },
 );
+
 
     // Giữ nguyên các handler startGame, aiming,
     // crouch, jump, pickupWeapon, attack, move...
