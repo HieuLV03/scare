@@ -50,10 +50,15 @@ export default function MainGame({
         (state) => state.requestBomb,
     );
 
-    const [mapId, setMapId] = useState<MapId>("hospital");
-    const [scareTrigger, setScareTrigger] = useState(0);
-    const [isLeaving, setIsLeaving] = useState(false);
-    
+const [mapId, setMapId] = useState<MapId>("hospital");
+const [scareTrigger, setScareTrigger] = useState(0);
+const [isLeaving, setIsLeaving] = useState(false);
+
+const [roomStatus, setRoomStatus] = useState("waiting");
+const [isHost, setIsHost] = useState(false);
+const [playerCount, setPlayerCount] = useState(0);
+const [isStartingGame, setIsStartingGame] = useState(false);
+const [startGameError, setStartGameError] = useState("");
 const scareTriggeredRef = useRef(false);
 
 const triggerJumpScare = useCallback(() => {
@@ -61,8 +66,9 @@ const triggerJumpScare = useCallback(() => {
 
     scareTriggeredRef.current = true;
 
-triggerJumpScare();
+    setScareTrigger((previous) => previous + 1);
 }, []);
+
     const leavingRef = useRef(false);
     const roomRef = useRef(room);
 

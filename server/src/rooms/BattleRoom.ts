@@ -81,7 +81,7 @@ export class BattleRoom extends Room<BattleRoomOptions> {
 
     private hostSessionId: string | null = null;
     private expectedPlayerCount = 0;
-
+private startingGame = false;
 private joinCredentials = new Map<
     string,
     BattleJoinCredential
@@ -389,6 +389,77 @@ console.log("[DOOR FINAL SERVER DEBUG]", {
         );
     }
 
+    // ============================================================
+// AUTO START GAME WHEN ALL PLAYERS HAVE JOINED
+// ============================================================
+
+private async tryStartGame(): Promise<void> {
+    if (this.startingGame) return;
+
+    if (this.state.roomStatus !== "waiting") return;
+
+    const playerCount = this.state.players.size;
+    const zombieCount = this.state.zombies.size;
+
+    console.log("[AUTO START] Checking:", {
+        roomId: this.roomId,
+        playerCount,
+        expectedPlayerCount: this.expectedPlayerCount,
+        zombiesInitialized: this.zombiesInitialized,
+        zombieCount,
+        roomStatus: this.state.roomStatus,
+    });
+
+    // Phải có đủ người chơi.
+    if (playerCount !== this.expectedPlayerCount) {
+        return;
+    }
+
+    // Phải khởi tạo Zombie thành công.
+    if (
+        !this.zombiesInitialized ||
+        !this.zombieSystem ||
+        zombieCount <= 0
+    ) {
+        console.error("[AUTO START] Zombie chưa sẵn sàng.");
+        return;
+    }
+
+    this.startingGame = true;
+
+    try {
+        this.state.gameOver = false;
+        this.state.timeRemaining = MATCH_DURATION;
+
+        // Chuyển trạng thái ngay lập tức.
+        this.state.roomStatus = "playing";
+
+        await this.setMetadata({
+            roomCode: this.state.roomCode,
+            mapId: this.mapId,
+            roomStatus: "playing",
+        });
+
+        this.broadcast("gameStarted", {
+            roomCode: this.state.roomCode,
+            mapId: this.mapId,
+            timeRemaining: this.state.timeRemaining,
+        });
+
+        console.log("[BattleRoom] AUTO GAME STARTED:", {
+            roomId: this.roomId,
+            hostId: this.hostSessionId,
+            playerCount,
+            zombieCount,
+            roomStatus: this.state.roomStatus,
+        });
+    } catch (error) {
+        console.error("[AUTO START] Failed:", error);
+
+        this.state.roomStatus = "waiting";
+        this.startingGame = false;
+    }
+}
     private registerMessages(): void {
 
 
@@ -560,92 +631,6 @@ console.log("[DOOR SERVER] COLLISION RESULT", {
     // Giữ nguyên các handler startGame, aiming,
     // crouch, jump, pickupWeapon, attack, move...
 
-this.onMessage("startGame", async (client) => {
-    const playerCount = this.state.players.size;
-    const zombieCount = this.state.zombies.size;
-
-    console.log("[START GAME RECEIVED]", {
-        roomId: this.roomId,
-        sessionId: client.sessionId,
-        hostSessionId: this.hostSessionId,
-        roomStatus: this.state.roomStatus,
-        playerCount,
-        expectedPlayerCount: this.expectedPlayerCount,
-        zombiesInitialized: this.zombiesInitialized,
-        zombieCount,
-    });
-
-    // 1. Chỉ host được bắt đầu.
-    if (
-        !this.hostSessionId ||
-        client.sessionId !== this.hostSessionId
-    ) {
-        client.send("startGameError", {
-            message: "Chỉ chủ phòng mới được bắt đầu trận đấu.",
-        });
-        return;
-    }
-
-    // 2. Phòng phải đang chờ.
-    if (this.state.roomStatus !== "waiting") {
-        client.send("startGameError", {
-            message: "Phòng không ở trạng thái chờ.",
-        });
-        return;
-    }
-
-    // 3. Phải đủ số người đã đăng ký từ Lobby.
-    if (playerCount !== this.expectedPlayerCount) {
-        client.send("startGameError", {
-            message: `Chưa đủ người chơi (${playerCount}/${this.expectedPlayerCount}).`,
-        });
-        return;
-    }
-
-    // 4. Phải có ZombieSystem.
-    if (!this.zombieSystem) {
-        client.send("startGameError", {
-            message: "ZombieSystem chưa được khởi tạo.",
-        });
-        return;
-    }
-
-    // 5. Phải có zombie thực tế.
-    if (
-        !this.zombiesInitialized ||
-        zombieCount <= 0
-    ) {
-        client.send("startGameError", {
-            message: "Zombie chưa được khởi tạo. Vui lòng thử lại.",
-        });
-        return;
-    }
-
-    // 6. Bắt đầu trận đấu.
-    this.state.gameOver = false;
-    this.state.timeRemaining = MATCH_DURATION;
-    this.state.roomStatus = "playing";
-
-    await this.setMetadata({
-        roomCode: this.state.roomCode,
-        mapId: this.mapId,
-        roomStatus: "playing",
-    });
-
-    this.broadcast("gameStarted", {
-        roomCode: this.state.roomCode,
-        mapId: this.mapId,
-        timeRemaining: this.state.timeRemaining,
-    });
-
-    console.log("[BattleRoom] Game started successfully:", {
-        roomId: this.roomId,
-        hostId: this.hostSessionId,
-        playerCount,
-        zombieCount,
-        roomStatus: this.state.roomStatus,
-    });
-});
 
         this.onMessage("aiming", (client, message) => {
         const player = this.state.players.get(client.sessionId);
@@ -889,7 +874,8 @@ this.joinCredentials.delete(token);
         playerCount: this.state.players.size,
         expectedPlayerCount: this.expectedPlayerCount,
     });
-
+// Tự động bắt đầu khi tất cả người chơi đã tham gia.
+void this.tryStartGame();
     console.log("[BattleRoom] Player joined:", {
         name: player.name,
         sessionId: client.sessionId,
