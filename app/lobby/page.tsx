@@ -100,13 +100,9 @@ function LobbyContent() {
     const [message, setMessage] = useState("");
     const [copied, setCopied] = useState(false);
 
-    // Chặn nhiều event gameStarting cùng tham gia battle.
     const joiningBattleRef = useRef(false);
-
-    // Ngăn xử lý event sau khi component đã unmount.
     const mountedRef = useRef(true);
 
-    // Giữ room lobby hiện tại để tránh callback dùng room cũ.
     const roomRef = useRef(room);
     roomRef.current = room;
 
@@ -175,8 +171,6 @@ function LobbyContent() {
             return;
         }
 
-        // Nếu đã chuyển sang battle thì không đăng ký
-        // lại listener của lobby.
         if (joiningBattleRef.current) {
             return;
         }
@@ -257,12 +251,6 @@ function LobbyContent() {
                 setMessage(
                     "Máy chủ không gửi battleRoomId hợp lệ.",
                 );
-
-                console.error(
-                    "[LOBBY] Missing battleRoomId:",
-                    data,
-                );
-
                 return;
             }
 
@@ -298,8 +286,6 @@ function LobbyContent() {
                     },
                 );
 
-                // Tất cả client nhận cùng battleRoomId,
-                // vì vậy đều tham gia đúng một BattleRoom.
                 const battleRoom = await client.joinById(
                     battleRoomId,
                     {
@@ -313,22 +299,16 @@ function LobbyContent() {
                     {
                         roomId: battleRoom.roomId,
                         sessionId: battleRoom.sessionId,
-                        stateKeys: battleRoom.state
-                            ? Object.keys(battleRoom.state)
-                            : [],
                     },
                 );
 
-                // Tránh điều hướng nếu component đã bị hủy.
                 if (!mountedRef.current) {
                     await battleRoom.leave();
                     return;
                 }
 
-                // Cập nhật store sang kết nối BattleRoom.
                 setRoom(battleRoom);
 
-                // Chỉ chuyển trang sau khi joinById thành công.
                 router.replace(
                     `/game?code=${encodeURIComponent(code)}`,
                 );
@@ -355,7 +335,6 @@ function LobbyContent() {
             void handleGameStarting(data);
         };
 
-        // Đăng ký listener.
         currentRoom.onStateChange(handleStateChange);
 
         const unsubscribeHostChanged =
@@ -379,7 +358,6 @@ function LobbyContent() {
         return () => {
             mountedRef.current = false;
 
-            // Gỡ callback state bằng đúng callback đã đăng ký.
             currentRoom.onStateChange.remove(
                 handleStateChange,
             );
@@ -541,215 +519,219 @@ function LobbyContent() {
     // UI
     // ========================================================
 
- 
-return (
-    <main className="lobby-page">
-        <div className="lobby-shell">
+    return (
+        <main className="lobby-page">
+            <div className="lobby-shell">
 
-            {/* HEADER */}
-            <header className="lobby-header">
-                <div className="lobby-brand">
-                    <span>MULTIPLAYER</span>
-                </div>
-
-                <div className="lobby-header-right">
-                    <span className="lobby-connection">
-                        <i />
-                        ONLINE
-                    </span>
-
-                    <button
-                        className="lobby-leave"
-                        onClick={() => void leaveRoom()}
-                    >
-                        RỜI PHÒNG
-                    </button>
-                </div>
-            </header>
-
-            {/* MAIN */}
-            <section className="lobby-content">
-
-                {/* LEFT: PLAYERS */}
-                <section className="lobby-players">
-
-                    <div className="lobby-panel-header">
-                        <div>
-                            <span className="lobby-label">
-                                PHÒNG CHỜ
-                            </span>
-                            <h1>Người chơi</h1>
-                        </div>
-
-                        <strong className="lobby-count">
-                            {players.length}/10
-                        </strong>
+                {/* HEADER */}
+                <header className="lobby-header">
+                    <div className="lobby-brand">
+                        <span>MULTIPLAYER</span>
                     </div>
 
-                    <div className="lobby-player-list">
-                        {players.map((player) => {
-                            const playerIsHost =
-                                player.sessionId === effectiveHostId;
+                    <div className="lobby-header-right">
+                        <span className="lobby-connection">
+                            <i />
+                            ONLINE
+                        </span>
 
-                            const isCurrentPlayer =
-                                player.sessionId === room.sessionId;
+                        <button
+                            className="lobby-leave"
+                            onClick={() => void leaveRoom()}
+                        >
+                            RỜI PHÒNG
+                        </button>
+                    </div>
+                </header>
 
-                            return (
-                                <article
-                                    className={`lobby-player ${
-                                        isCurrentPlayer
-                                            ? "is-current"
-                                            : ""
-                                    }`}
-                                    key={player.sessionId}
+                {/* MAIN */}
+                <section className="lobby-content">
+
+                    {/* LEFT: PLAYERS */}
+                    <section className="lobby-players">
+                        <div className="lobby-panel-header">
+                            <div>
+                                <span className="lobby-label">
+                                    PHÒNG CHỜ
+                                </span>
+
+                                <h1>Người chơi</h1>
+                            </div>
+
+                            <strong className="lobby-count">
+                                {players.length}/10
+                            </strong>
+                        </div>
+
+                        <div className="lobby-player-list">
+                            {players.slice(0, 10).map((player) => {
+                                const playerIsHost =
+                                    player.sessionId === effectiveHostId;
+
+                                const isCurrentPlayer =
+                                    player.sessionId === room.sessionId;
+
+                                return (
+                                    <article
+                                        className={`lobby-player ${
+                                            isCurrentPlayer
+                                                ? "is-current"
+                                                : ""
+                                        }`}
+                                        key={player.sessionId}
+                                    >
+                                        <div className="lobby-avatar">
+                                            {player.name
+                                                .slice(0, 1)
+                                                .toUpperCase()}
+                                        </div>
+
+                                        <div className="lobby-player-info">
+                                            <strong>
+                                                {player.name}
+
+                                                {isCurrentPlayer && (
+                                                    <small>BẠN</small>
+                                                )}
+                                            </strong>
+
+                                            <span>
+                                                {playerIsHost
+                                                    ? "Chủ phòng"
+                                                    : "Thành viên"}
+                                            </span>
+                                        </div>
+
+                                        {playerIsHost ? (
+                                            <span className="lobby-host">
+                                                ★ HOST
+                                            </span>
+                                        ) : (
+                                            <span className="lobby-ready" />
+                                        )}
+                                    </article>
+                                );
+                            })}
+
+                            {players.length === 0 && (
+                                <div className="lobby-empty">
+                                    Đang tải người chơi...
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="lobby-player-footer">
+                            <span className="lobby-online-dot" />
+                            Đang đồng bộ người chơi
+                        </div>
+                    </section>
+
+                    {/* RIGHT: ROOM */}
+                    <aside className="lobby-info">
+
+                        <div className="lobby-map">
+                            <div className="lobby-map-image">
+                                🏥
+                            </div>
+
+                            <div className="lobby-map-details">
+                                <span className="lobby-label">
+                                    BẢN ĐỒ
+                                </span>
+
+                                <h2>Haunted Hospital</h2>
+                                <p>Bệnh viện ma ám</p>
+                            </div>
+                        </div>
+
+                        <div className="lobby-room-code">
+                            <span className="lobby-label">
+                                MÃ PHÒNG
+                            </span>
+
+                            <div className="lobby-code-row">
+                                <strong>
+                                    {roomCode || "------"}
+                                </strong>
+
+                                <button
+                                    onClick={() => void copyRoomCode()}
+                                    disabled={!roomCode}
+                                    title="Sao chép mã phòng"
                                 >
-                                    <div className="lobby-avatar">
-                                        {player.name
-                                            .slice(0, 1)
-                                            .toUpperCase()}
-                                    </div>
+                                    {copied ? "✓" : "▣"}
+                                </button>
+                            </div>
 
-                                    <div className="lobby-player-info">
+                            <span className="lobby-copy-status">
+                                {copied
+                                    ? "Đã sao chép"
+                                    : "Chia sẻ mã với bạn bè"}
+                            </span>
+                        </div>
+
+                        <div className="lobby-match-info">
+                            <div>
+                                <span>Chế độ</span>
+                                <strong>Multiplayer</strong>
+                            </div>
+
+                            <div>
+                                <span>Người chơi</span>
+                                <strong>{players.length}/10</strong>
+                            </div>
+
+                            <div>
+                                <span>Trạng thái</span>
+                                <strong className="lobby-status">
+                                    {isWaiting ? "Đang chờ" : roomStatus}
+                                </strong>
+                            </div>
+                        </div>
+
+                        <div className="lobby-start-area">
+                            {isHost ? (
+                                <button
+                                    className="lobby-start-button"
+                                    onClick={startGame}
+                                    disabled={!canStart}
+                                >
+                                    {starting
+                                        ? "ĐANG KẾT NỐI..."
+                                        : "BẮT ĐẦU TRẬN ĐẤU"}
+
+                                    <span>→</span>
+                                </button>
+                            ) : (
+                                <div className="lobby-waiting">
+                                    <span className="lobby-pulse" />
+
+                                    <div>
                                         <strong>
-                                            {player.name}
-                                            {isCurrentPlayer && (
-                                                <small>BẠN</small>
-                                            )}
+                                            Đang chờ chủ phòng
                                         </strong>
 
-                                        <span>
-                                            {playerIsHost
-                                                ? "Chủ phòng"
-                                                : "Thành viên"}
-                                        </span>
+                                        <p>
+                                            Trận đấu sẽ bắt đầu khi chủ phòng sẵn sàng.
+                                        </p>
                                     </div>
-
-                                    {playerIsHost ? (
-                                        <span className="lobby-host">
-                                            ★ HOST
-                                        </span>
-                                    ) : (
-                                        <span className="lobby-ready" />
-                                    )}
-                                </article>
-                            );
-                        })}
-
-                        {players.length === 0 && (
-                            <div className="lobby-empty">
-                                Đang tải người chơi...
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="lobby-player-footer">
-                        <span className="lobby-online-dot" />
-                        Đang đồng bộ người chơi
-                    </div>
-                </section>
-
-                {/* RIGHT: ROOM */}
-                <aside className="lobby-info">
-
-                    <div className="lobby-map">
-                        <div className="lobby-map-image">
-                            🏥
-                        </div>
-
-                        <div>
-                            <span className="lobby-label">
-                                BẢN ĐỒ
-                            </span>
-                            <h2>Haunted Hospital</h2>
-                            <p>Bệnh viện ma ám</p>
-                        </div>
-                    </div>
-
-                    <div className="lobby-room-code">
-                        <span className="lobby-label">
-                            MÃ PHÒNG
-                        </span>
-
-                        <div className="lobby-code-row">
-                            <strong>
-                                {roomCode || "------"}
-                            </strong>
-
-                            <button
-                                onClick={() => void copyRoomCode()}
-                                disabled={!roomCode}
-                                title="Sao chép mã phòng"
-                            >
-                                {copied ? "✓" : "▣"}
-                            </button>
-                        </div>
-
-                        <span className="lobby-copy-status">
-                            {copied
-                                ? "Đã sao chép"
-                                : "Chia sẻ mã với bạn bè"}
-                        </span>
-                    </div>
-
-                    <div className="lobby-match-info">
-                        <div>
-                            <span>Chế độ</span>
-                            <strong>Multiplayer</strong>
-                        </div>
-
-                        <div>
-                            <span>Người chơi</span>
-                            <strong>{players.length}/10</strong>
-                        </div>
-
-                        <div>
-                            <span>Trạng thái</span>
-                            <strong className="lobby-status">
-                                {isWaiting ? "Đang chờ" : roomStatus}
-                            </strong>
-                        </div>
-                    </div>
-
-                    <div className="lobby-start-area">
-                        {isHost ? (
-                            <button
-                                className="lobby-start-button"
-                                onClick={startGame}
-                                disabled={!canStart}
-                            >
-                                {starting
-                                    ? "ĐANG KẾT NỐI..."
-                                    : "BẮT ĐẦU TRẬN ĐẤU"}
-
-                                <span>→</span>
-                            </button>
-                        ) : (
-                            <div className="lobby-waiting">
-                                <span className="lobby-pulse" />
-                                <div>
-                                    <strong>Đang chờ chủ phòng</strong>
-                                    <p>Trận đấu sẽ bắt đầu khi chủ phòng sẵn sàng.</p>
                                 </div>
-                            </div>
-                        )}
+                            )}
 
-                        {message && (
-                            <p
-                                className="lobby-message"
-                                role="status"
-                            >
-                                {message}
-                            </p>
-                        )}
-                    </div>
-
-                </aside>
-            </section>
-
-        </div>
-    </main>
-);
-
+                            {message && (
+                                <p
+                                    className="lobby-message"
+                                    role="status"
+                                >
+                                    {message}
+                                </p>
+                            )}
+                        </div>
+                    </aside>
+                </section>
+            </div>
+        </main>
+    );
 }
 
 // ============================================================
