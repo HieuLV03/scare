@@ -286,13 +286,36 @@ function LobbyContent() {
                     },
                 );
 
-                const battleRoom = await client.joinById(
-                    battleRoomId,
-                    {
-                        name: playerName,
-                        roomCode: code,
-                    },
-                );
+         console.log("[MATCHMAKE] Client:", client);
+
+console.log("[MATCHMAKE] Join request:", {
+    battleRoomId,
+    playerName,
+    roomCode: code,
+});
+
+let battleRoom;
+
+try {
+    battleRoom = await client.joinById(
+        battleRoomId,
+        {
+            name: playerName,
+            roomCode: code,
+        },
+    );
+} catch (error: any) {
+    console.error("[MATCHMAKE] ERROR DETAILS:", {
+        name: error?.name,
+        message: error?.message,
+        code: error?.code,
+        cause: error?.cause,
+        stack: error?.stack,
+        battleRoomId,
+    });
+
+    throw error;
+}
 
                 console.log(
                     "[LOBBY] Battle join successful:",
