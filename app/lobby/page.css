@@ -310,7 +310,7 @@
 /* ROOM CODE */
 
 .lobby-room-code {
-    padding: 16px;
+    padding: 1px;
     border: 1px solid #c8f36a35;
     border-radius: 9px;
     background: linear-gradient(135deg, #c8f36a12, #c8f36a04);
@@ -543,7 +543,7 @@
     }
 
     .lobby-room-code {
-        padding: 10px 12px;
+        padding: 1px 12px;
     }
 
     .lobby-code-row {
@@ -685,7 +685,7 @@
     }
 
     .lobby-room-code {
-        padding: 10px;
+        padding: 1px;
     }
 
     .lobby-code-row {
