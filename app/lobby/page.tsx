@@ -57,8 +57,8 @@ type GameStartingMessage = {
     roomCode?: string;
     mapId?: string;
     battleRoomId?: string;
+    battleJoinToken?: string;
 };
-
 // ============================================================
 // LOBBY CONTENT
 // ============================================================
@@ -241,18 +241,21 @@ function LobbyContent() {
                 return;
             }
 
-            const battleRoomId = data?.battleRoomId;
+const battleRoomId = data?.battleRoomId;
+const battleJoinToken = data?.battleJoinToken;
 
-            if (
-                typeof battleRoomId !== "string" ||
-                battleRoomId.length === 0
-            ) {
-                setStarting(false);
-                setMessage(
-                    "Máy chủ không gửi battleRoomId hợp lệ.",
-                );
-                return;
-            }
+if (
+    typeof battleRoomId !== "string" ||
+    !battleRoomId ||
+    typeof battleJoinToken !== "string" ||
+    !battleJoinToken
+) {
+    setStarting(false);
+    setMessage(
+        "Máy chủ không gửi đủ thông tin tham gia BattleRoom.",
+    );
+    return;
+}
 
             joiningBattleRef.current = true;
             setStarting(true);
@@ -297,13 +300,14 @@ console.log("[MATCHMAKE] Join request:", {
 let battleRoom;
 
 try {
-    battleRoom = await client.joinById(
-        battleRoomId,
-        {
-            name: playerName,
-            roomCode: code,
-        },
-    );
+  battleRoom = await client.joinById(
+    battleRoomId,
+    {
+        name: playerName,
+        roomCode: code,
+        battleJoinToken,
+    },
+);
 } catch (error: any) {
     console.error("[MATCHMAKE] ERROR DETAILS:", {
         name: error?.name,

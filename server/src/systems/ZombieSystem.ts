@@ -25,7 +25,14 @@ const RESPAWN_DELAY = 3000;
 const ZOMBIE_COLLISION_RADIUS = 0.35;
 const ZOMBIE_HEIGHT = 1.8;
 const SPAWN_ATTEMPTS = 30;
+// Zombie spawn tập trung giữa bệnh viện.
+const ZOMBIE_SPAWN_CENTER = {
+    x: 0,
+    y: 0,
+    z: 0,
+};
 
+const ZOMBIE_SPAWN_RADIUS = 2.5;
 // ============================================================
 // TYPES
 // ============================================================
@@ -89,33 +96,25 @@ export class ZombieSystem {
 private getSpawnPosition(): Position {
     const collision = this.context.hospitalCollision;
 
-    // Lấy trực tiếp 4 vị trí từ cấu hình map procedural.
-    const spawnPoints = HOSPITAL_LAYOUT.spawns;
-
-    if (spawnPoints.length === 0) {
-        throw new Error(
-            "[ZOMBIE] Không có spawn point trong HOSPITAL_LAYOUT.",
-        );
-    }
-
-    // Thử tìm vị trí hợp lệ xung quanh các spawn point.
-    for (let attempt = 0; attempt < SPAWN_ATTEMPTS; attempt++) {
-        const marker =
-            spawnPoints[
-                Math.floor(Math.random() * spawnPoints.length)
-            ];
-
+    // Spawn tập trung quanh giữa hành lang bệnh viện.
+    for (let attempt = 0; attempt < 100; attempt++) {
         const angle = Math.random() * Math.PI * 2;
-        const distance = 2 + Math.random() * 5;
+
+        const distance =
+            Math.random() * ZOMBIE_SPAWN_RADIUS;
 
         const position: Position = {
-            x: marker.position.x + Math.cos(angle) * distance,
-            y: marker.position.y,
-            z: marker.position.z + Math.sin(angle) * distance,
+            x: ZOMBIE_SPAWN_CENTER.x +
+                Math.cos(angle) * distance,
+
+            y: ZOMBIE_SPAWN_CENTER.y,
+
+            z: ZOMBIE_SPAWN_CENTER.z +
+                Math.sin(angle) * distance,
         };
 
-        // Kiểm tra va chạm bằng collision procedural.
-        const blocked = !collision.canMoveTo(
+        // Kiểm tra va chạm.
+        const canMove = collision.canMoveTo(
             position.x,
             position.z,
             ZOMBIE_COLLISION_RADIUS,
@@ -123,92 +122,110 @@ private getSpawnPosition(): Position {
             ZOMBIE_HEIGHT,
         );
 
-        if (blocked) continue;
+        if (!canMove) continue;
 
-        // Không spawn zombie quá gần người chơi.
+        // Tránh spawn quá gần người chơi.
         let overlapsPlayer = false;
 
         this.context.state.players.forEach((player) => {
             if (!player.alive) return;
 
-            if (
-                distanceXZ(
-                    position.x,
-                    position.z,
-                    player.x,
-                    player.z,
-                ) < 2
-            ) {
+            const distanceToPlayer = distanceXZ(
+                position.x,
+                position.z,
+                player.x,
+                player.z,
+            );
+
+            if (distanceToPlayer < 3) {
                 overlapsPlayer = true;
             }
         });
 
-        if (!overlapsPlayer) {
-            return position;
-        }
+        if (overlapsPlayer) continue;
+
+        return position;
     }
 
-    // Fallback: chọn spawn point hợp lệ trực tiếp từ layout.
-    const validFallbacks = spawnPoints.filter((spawn) =>
-        collision.canMoveTo(
-            spawn.position.x,
-            spawn.position.z,
-            ZOMBIE_COLLISION_RADIUS,
-            spawn.position.y,
-            ZOMBIE_HEIGHT,
-        ),
+    throw new Error(
+        "[ZOMBIE] Không tìm được vị trí spawn hợp lệ ở trung tâm bệnh viện.",
     );
-
-    if (validFallbacks.length === 0) {
-        throw new Error(
-            "[ZOMBIE] Không tìm được vị trí spawn hợp lệ trên procedural map.",
-        );
-    }
-
-    const fallback =
-        validFallbacks[
-            Math.floor(Math.random() * validFallbacks.length)
-        ];
-
-    return {
-        x: fallback.position.x,
-        y: fallback.position.y,
-        z: fallback.position.z,
-    };
 }
+
     // ========================================================
     // INITIALIZE
     // ========================================================
 
     initialize(): void {
-        const { state } = this.context;
+    const { state } = this.context;
 
-        state.zombies.clear();
-        this.zombieAttackAt.clear();
-        this.lastUpdateAt = 0;
+    console.log("[ZOMBIE INIT] START", {
+        playerCount: state.players.size,
+        currentZombieCount: state.zombies.size,
+        spawnPointCount: HOSPITAL_LAYOUT.spawns.length,
+    });
 
+    state.zombies.clear();
+    this.zombieAttackAt.clear();
+    this.lastUpdateAt = 0;
+
+    try {
         for (let i = 0; i < ZOMBIE_COUNT; i++) {
-            const position = this.getSpawnPosition();
-            const zombie = new ZombieState();
+            console.log(`[ZOMBIE INIT] Creating zombie ${i + 1}`);
 
-            zombie.id = `zombie-${i + 1}`;
-            zombie.x = position.x;
-            zombie.y = position.y;
-            zombie.z = position.z;
-            zombie.rotation = 0;
-            zombie.hp = ZOMBIE_MAX_HP;
-            zombie.alive = true;
-            zombie.moving = false;
-            zombie.attacking = false;
+            const position = this.getSpawnPosition();
+
+            console.log(`[ZOMBIE INIT] Position ${i + 1}:`, position);
+
+            const zombie = new ZombieState();
+zombie.id = `zombie-${i + 1}`;
+
+zombie.x = position.x;
+zombie.y = position.y;
+zombie.z = position.z;
+
+zombie.rotation = 0;
+zombie.hp = ZOMBIE_MAX_HP;
+zombie.speed = ZOMBIE_SPEED;
+
+zombie.alive = true;
+zombie.moving = false;
+zombie.attacking = false;
 
             state.zombies.set(zombie.id, zombie);
+            console.log("[ZOMBIE SERVER] Added to schema:", {
+    id: zombie.id,
+    position: {
+        x: zombie.x,
+        y: zombie.y,
+        z: zombie.z,
+    },
+    hp: zombie.hp,
+    speed: zombie.speed,
+    alive: zombie.alive,
+    schemaCount: state.zombies.size,
+});
         }
 
-        console.log(
-            `[ZOMBIE] Spawned ${state.zombies.size} GLB-based zombies.`,
-        );
-    }
+        console.log("[ZOMBIE INIT] SUCCESS", {
+            zombieCount: state.zombies.size,
+            zombies: Array.from(state.zombies.values()).map(z => ({
+                id: z.id,
+                x: z.x,
+                y: z.y,
+                z: z.z,
+                alive: z.alive,
+            })),
+        });
 
+    } catch (error) {
+        console.error("[ZOMBIE INIT] FAILED:", error);
+
+        state.zombies.clear();
+
+        throw error;
+    }
+}
     // ========================================================
     // UPDATE AI
     // ========================================================

@@ -34,17 +34,21 @@ interface ZombieSnapshot {
 
 const ZOMBIE_MODEL_PATH = "/assets/zombie/zombie.glb";
 
+// ============================================================
+// READ ZOMBIE
+// ============================================================
+
 function readZombie(zombie: any): ZombieSnapshot {
     return {
-        id: zombie.id,
-        x: zombie.x,
-        y: zombie.y,
-        z: zombie.z,
-        rotation: zombie.rotation,
-        hp: zombie.hp,
-        alive: zombie.alive,
-        moving: zombie.moving,
-        attacking: zombie.attacking,
+        id: String(zombie.id ?? ""),
+        x: Number(zombie.x ?? 0),
+        y: Number(zombie.y ?? 0),
+        z: Number(zombie.z ?? 0),
+        rotation: Number(zombie.rotation ?? 0),
+        hp: Number(zombie.hp ?? 100),
+        alive: Boolean(zombie.alive),
+        moving: Boolean(zombie.moving),
+        attacking: Boolean(zombie.attacking),
     };
 }
 
@@ -59,7 +63,7 @@ function ZombieModel({
 }) {
     const { scene, animations } = useGLTF(ZOMBIE_MODEL_PATH);
 
-    // Clone model để mỗi zombie có skeleton riêng.
+    // Mỗi zombie có skeleton riêng.
     const model = useMemo(() => {
         const cloned = SkeletonUtils.clone(scene);
 
@@ -93,15 +97,15 @@ function ZombieModel({
     const movingRef = useRef(zombie.moving);
     const attackingRef = useRef(zombie.attacking);
 
-    // Luôn giữ trạng thái mới nhất từ Colyseus.
+    // Cập nhật trạng thái mới nhất.
     useEffect(() => {
         movingRef.current = zombie.moving;
         attackingRef.current = zombie.attacking;
     }, [zombie.moving, zombie.attacking]);
 
-    // --------------------------------------------------------
-    // FIND ANIMATIONS
-    // --------------------------------------------------------
+    // ========================================================
+    // FIND AND INITIALIZE ANIMATIONS
+    // ========================================================
 
     useEffect(() => {
         mixer.stopAllAction();
@@ -112,9 +116,7 @@ function ZombieModel({
         currentBaseActionRef.current = null;
 
         if (animations.length === 0) {
-            console.warn(
-                "[ZOMBIE] Model không có animation",
-            );
+            console.warn("[ZOMBIE] Model không có animation");
             return;
         }
 
@@ -131,7 +133,6 @@ function ZombieModel({
             /walk|run|move/i.test(clip.name),
         );
 
-        // Tìm đúng clip zombie_punch.
         const punchClip = animations.find((clip) =>
             /zombie[\s_-]*punch/i.test(clip.name),
         );
@@ -150,12 +151,11 @@ function ZombieModel({
 
         if (!punchClip) {
             console.warn(
-                '[ZOMBIE] Không tìm thấy animation "zombie_punch".',
-                "Kiểm tra tên clip trong file zombie.glb.",
+                '[ZOMBIE] Không tìm thấy animation "zombie_punch"',
             );
         }
 
-        // Chọn animation nền khi khởi tạo.
+        // Animation nền ban đầu.
         const initialAction =
             (movingRef.current
                 ? walkActionRef.current
@@ -170,7 +170,7 @@ function ZombieModel({
         initialAction.setLoop(THREE.LoopRepeat, Infinity);
         initialAction.play();
 
-        // Khi animation đấm kết thúc, quay lại idle/walk.
+        // Khi animation đấm kết thúc.
         const handleFinished = (
             event: { action: THREE.AnimationAction },
         ) => {
@@ -200,7 +200,7 @@ function ZombieModel({
 
         mixer.addEventListener("finished", handleFinished);
 
-        // Nếu component được tạo lúc zombie đang tấn công.
+        // Nếu zombie được tạo lúc đang tấn công.
         if (attackingRef.current && punchClip) {
             initialAction.fadeOut(0.1);
 
@@ -229,9 +229,9 @@ function ZombieModel({
         };
     }, [animations, mixer]);
 
-    // --------------------------------------------------------
+    // ========================================================
     // ATTACK ANIMATION
-    // --------------------------------------------------------
+    // ========================================================
 
     useEffect(() => {
         if (!zombie.attacking) {
@@ -240,33 +240,28 @@ function ZombieModel({
 
         const punchAction = punchActionRef.current;
 
-        // Không có clip đấm thì giữ animation nền.
         if (!punchAction) {
             return;
         }
 
-        const currentBase = currentBaseActionRef.current;
-
-        // Không khởi động lại nếu punch đang chạy.
         if (punchAction.isRunning()) {
             return;
         }
 
-        currentBase?.fadeOut(0.1);
+        currentBaseActionRef.current?.fadeOut(0.1);
 
         punchAction.reset();
         punchAction.setLoop(THREE.LoopOnce, 1);
         punchAction.clampWhenFinished = true;
         punchAction.fadeIn(0.1).play();
+
     }, [zombie.attacking]);
 
-    // --------------------------------------------------------
+    // ========================================================
     // IDLE / WALK ANIMATION
-    // --------------------------------------------------------
+    // ========================================================
 
     useEffect(() => {
-        // Nếu punch đang chạy, không để animation di chuyển
-        // ghi đè animation tấn công.
         if (punchActionRef.current?.isRunning()) {
             return;
         }
@@ -297,16 +292,20 @@ function ZombieModel({
             .setLoop(THREE.LoopRepeat, Infinity)
             .fadeIn(0.12)
             .play();
+
     }, [zombie.moving]);
 
-    // Cập nhật animation mixer mỗi frame.
+    // ========================================================
+    // UPDATE MIXER
+    // ========================================================
+
     useFrame((_, delta) => {
         mixer.update(delta);
     });
 
-    // --------------------------------------------------------
+    // ========================================================
     // HEALTH BAR
-    // --------------------------------------------------------
+    // ========================================================
 
     const health = THREE.MathUtils.clamp(
         zombie.hp / 100,
@@ -323,8 +322,12 @@ function ZombieModel({
             ]}
             rotation={[0, zombie.rotation, 0]}
         >
-            <primitive object={model} scale={1} />
+            <primitive
+                object={model}
+                scale={1}
+            />
 
+            {/* HEALTH BAR */}
             <group position={[0, 2.2, 0]}>
                 <mesh>
                     <planeGeometry args={[0.8, 0.09]} />
@@ -335,41 +338,51 @@ function ZombieModel({
                     />
                 </mesh>
 
-                <mesh
-                    position={[
-                        -0.4 * (1 - health),
-                        0,
-                        0.005,
-                    ]}
-                >
-                    <planeGeometry
-                        args={[
-                            0.8 * health,
-                            0.07,
+                {health > 0 && (
+                    <mesh
+                        position={[
+                            -0.4 * (1 - health),
+                            0,
+                            0.005,
                         ]}
-                    />
+                    >
+                        <planeGeometry
+                            args={[
+                                0.8 * health,
+                                0.07,
+                            ]}
+                        />
 
-                    <meshBasicMaterial
-                        color={
-                            zombie.attacking
-                                ? "#ff2222"
-                                : "#e53935"
-                        }
-                        toneMapped={false}
-                        depthTest={false}
-                    />
-                </mesh>
+                        <meshBasicMaterial
+                            color={
+                                zombie.attacking
+                                    ? "#ff2222"
+                                    : "#e53935"
+                            }
+                            toneMapped={false}
+                            depthTest={false}
+                        />
+                    </mesh>
+                )}
             </group>
         </group>
     );
 }
+
 // ============================================================
 // ZOMBIE STATE SYNC
 // ============================================================
 
 export default function Zombie() {
     const room = useMultiplayerStore((s) => s.room);
-
+useEffect(() => {
+    console.log("[ZOMBIE CLIENT] Room changed:", {
+        roomExists: Boolean(room),
+        roomId: room?.roomId ?? null,
+        stateExists: Boolean(room?.state),
+        zombieCount: (room?.state as any)?.zombies?.size ?? 0,
+    });
+}, [room]);
     const [zombies, setZombies] =
         useState<ZombieSnapshot[]>([]);
 
@@ -391,6 +404,10 @@ export default function Zombie() {
 
         const callbacks = getStateCallbacks(room);
 
+        // ====================================================
+        // SYNC ZOMBIES
+        // ====================================================
+
         const syncZombies = () => {
             if (disposed) return;
 
@@ -400,6 +417,8 @@ export default function Zombie() {
                 !collection ||
                 typeof collection.forEach !== "function"
             ) {
+                console.log("[ZOMBIE SYNC] Collection chưa tồn tại");
+
                 setZombies([]);
                 return;
             }
@@ -417,8 +436,27 @@ export default function Zombie() {
                 },
             );
 
+            console.log("[ZOMBIE CLIENT DEBUG]", {
+                roomId: room.roomId,
+                roomStatus: (room.state as any).roomStatus,
+                zombieCount: next.length,
+                zombies: next.map((zombie) => ({
+                    id: zombie.id,
+                    position: [
+                        zombie.x,
+                        zombie.y,
+                        zombie.z,
+                    ],
+                    alive: zombie.alive,
+                })),
+            });
+
             setZombies(next);
         };
+
+        // ====================================================
+        // BIND INDIVIDUAL ZOMBIE
+        // ====================================================
 
         const bindZombie = (
             zombie: any,
@@ -439,10 +477,18 @@ export default function Zombie() {
             );
 
             zombieUnsubscribers.set(id, unsubscribe);
+
+            console.log("[ZOMBIE] Bound:", id);
         };
 
+        // ====================================================
+        // BIND COLLECTION
+        // ====================================================
+
         const bindCollection = () => {
-            if (disposed || collectionBound) return;
+            if (disposed || collectionBound) {
+                return;
+            }
 
             const collection = (room.state as any)?.zombies;
 
@@ -455,26 +501,49 @@ export default function Zombie() {
 
             collectionBound = true;
 
+            console.log("[ZOMBIE] Binding collection", {
+                roomId: room.roomId,
+                initialCount: collection.size,
+            });
+
+            // Đăng ký theo dõi những zombie đã tồn tại.
             collection.forEach(
                 (zombie: any, key: string) => {
                     bindZombie(zombie, String(key));
                 },
             );
 
+            // Khi server thêm zombie.
             const unsubscribeAdd = callbacks(
                 collection,
             ).onAdd(
                 (zombie: any, key: string) => {
+                    console.log("[ZOMBIE ON ADD]", {
+                        key,
+                        id: zombie?.id,
+                        x: zombie?.x,
+                        y: zombie?.y,
+                        z: zombie?.z,
+                        alive: zombie?.alive,
+                    });
+
                     bindZombie(zombie, String(key));
+
                     syncZombies();
                 },
             );
 
+            // Khi server xóa zombie.
             const unsubscribeRemove = callbacks(
                 collection,
             ).onRemove(
                 (zombie: any, key: string) => {
                     const id = String(zombie?.id || key);
+
+                    console.log("[ZOMBIE ON REMOVE]", {
+                        id,
+                        key,
+                    });
 
                     zombieUnsubscribers.get(id)?.();
                     zombieUnsubscribers.delete(id);
@@ -488,27 +557,31 @@ export default function Zombie() {
                 unsubscribeRemove,
             );
 
+            // Đồng bộ dữ liệu ban đầu.
             syncZombies();
-
-            console.log(
-                "[ZOMBIE] Đã kết nối collection:",
-                {
-                    roomId: room.roomId,
-                    count: (room.state as any).zombies.size,
-                },
-            );
         };
 
-        // Thử kết nối ngay khi effect chạy.
+        // ====================================================
+        // INITIAL BIND
+        // ====================================================
+
         bindCollection();
 
-        // Thử lại khi state được đồng bộ.
-        room.onStateChange(() => {
-            if (disposed) return;
+        // ====================================================
+        // LISTEN ROOM STATE CHANGE
+        // ====================================================
 
-            bindCollection();
-            syncZombies();
-        });
+const stateChangeCallback = () => {
+    if (disposed) return;
+
+    bindCollection();
+    syncZombies();
+};
+
+room.onStateChange(stateChangeCallback);
+        // ====================================================
+        // CLEANUP
+        // ====================================================
 
         return () => {
             disposed = true;
@@ -523,11 +596,18 @@ export default function Zombie() {
 
             unsubscribers.length = 0;
             zombieUnsubscribers.clear();
+
+            console.log("[ZOMBIE] Cleanup room:", room.roomId);
         };
+
     }, [room]);
 
+    // ========================================================
+    // RENDER ZOMBIES
+    // ========================================================
+
     return (
-        <group>
+        <group name="ZombieContainer">
             {zombies
                 .filter((zombie) => zombie.alive)
                 .map((zombie) => (
@@ -539,5 +619,9 @@ export default function Zombie() {
         </group>
     );
 }
+
+// ============================================================
+// PRELOAD MODEL
+// ============================================================
 
 useGLTF.preload(ZOMBIE_MODEL_PATH);

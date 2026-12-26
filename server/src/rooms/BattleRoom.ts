@@ -52,11 +52,21 @@ import {
 } from "../maps/map.config.js";
 
 const MATCH_DURATION = 300;
+interface BattleJoinCredential {
+    lobbySessionId: string;
+    isHost: boolean;
+}
 
 interface BattleRoomOptions extends RoomOptions {
     mapId?: string;
     roomCode?: string;
     name?: string;
+
+    expectedPlayerCount?: number;
+    joinCredentials?: Record<string, BattleJoinCredential>;
+    hostJoinToken?: string;
+
+    battleJoinToken?: string;
 }
 
 function generateRoomCode(): string {
@@ -70,12 +80,23 @@ export class BattleRoom extends Room<BattleRoomOptions> {
     state = new BattleState();
 
     private hostSessionId: string | null = null;
+    private expectedPlayerCount = 0;
+
+private joinCredentials = new Map<
+    string,
+    BattleJoinCredential
+>();
+
+private usedJoinTokens = new Set<string>();
+
+private hostJoinToken = "";
     private hospitalCollision: HospitalCollision | null = null;
     private verticalVelocity = new Map<string, number>();
 
     private mapId: MapId = "hospital";
 
     private zombieSystem: ZombieSystem | null = null;
+    private zombiesInitialized = false;
     private weaponPickupSystem: WeaponPickupSystem | null = null;
     private spawnSystem: SpawnSystem | null = null;
     private physicsSystem: PlayerPhysicsSystem | null = null;
@@ -87,14 +108,52 @@ export class BattleRoom extends Room<BattleRoomOptions> {
 
     async onCreate(options: BattleRoomOptions): Promise<void> {
         console.log("[BattleRoom] Creating room...");
+// ============================================================
+// RECEIVE LOBBY AUTHENTICATION DATA
+// ============================================================
 
+this.expectedPlayerCount = Math.max(
+    1,
+    Math.min(
+        10,
+        Number(options.expectedPlayerCount) || 1,
+    ),
+);
+
+this.hostJoinToken =
+    typeof options.hostJoinToken === "string"
+        ? options.hostJoinToken
+        : "";
+
+this.joinCredentials.clear();
+
+if (options.joinCredentials) {
+    for (const [token, credential] of Object.entries(
+        options.joinCredentials,
+    )) {
+        if (
+            typeof token === "string" &&
+            token.length > 0 &&
+            credential &&
+            typeof credential.lobbySessionId === "string"
+        ) {
+            this.joinCredentials.set(token, credential);
+        }
+    }
+}
+
+console.log("[BattleRoom] Authentication configured:", {
+    roomId: this.roomId,
+    expectedPlayerCount: this.expectedPlayerCount,
+    credentialCount: this.joinCredentials.size,
+    hasHostJoinToken: Boolean(this.hostJoinToken),
+});
       this.mapId = isMapId(options.mapId)
     ? options.mapId
     : "hospital";
 
 // Đồng bộ mapId vào schema để client nhận được.
 this.state.mapId = this.mapId;
-
 this.state.gameOver = false;
 this.state.roomStatus = "waiting";
 this.state.hostId = "";
@@ -158,15 +217,9 @@ console.log("[DOOR SERVER DEBUG]", {
             collision,
             verticalVelocity: this.verticalVelocity,
         });
-this.clock.setInterval(() => {
-    if (this.state.roomStatus !== "playing") return;
-    if (this.state.gameOver) return;
 
-    this.physicsSystem?.update(
-        0.05,
-        this.state.gameOver,
-    );
-}, 50);
+        // Zombie hoạt động ngay khi có người chơi trong phòng,
+// không cần chờ Start Game.
 
         // Movement and collision.
         this.movementSystem = new MovementSystem({
@@ -379,10 +432,15 @@ this.onMessage(
             return;
         }
 
-        if (this.state.gameOver) {
-            reject("game_over");
-            return;
-        }
+     if (this.state.roomStatus !== "playing") {
+    reject("game_not_started");
+    return;
+}
+
+if (this.state.gameOver) {
+    reject("game_over");
+    return;
+}
 
         const config = HOSPITAL_DOORS.find(
             item => item.id === doorId,
@@ -495,16 +553,33 @@ console.log("[DOOR SERVER] COLLISION RESULT", {
     // Giữ nguyên các handler startGame, aiming,
     // crouch, jump, pickupWeapon, attack, move...
 
-this.onMessage("startGame", (client) => {
-    // Chỉ chủ phòng mới được bắt đầu.
-    if (client.sessionId !== this.hostSessionId) {
+this.onMessage("startGame", async (client) => {
+    const playerCount = this.state.players.size;
+    const zombieCount = this.state.zombies.size;
+
+    console.log("[START GAME RECEIVED]", {
+        roomId: this.roomId,
+        sessionId: client.sessionId,
+        hostSessionId: this.hostSessionId,
+        roomStatus: this.state.roomStatus,
+        playerCount,
+        expectedPlayerCount: this.expectedPlayerCount,
+        zombiesInitialized: this.zombiesInitialized,
+        zombieCount,
+    });
+
+    // 1. Chỉ host được bắt đầu.
+    if (
+        !this.hostSessionId ||
+        client.sessionId !== this.hostSessionId
+    ) {
         client.send("startGameError", {
             message: "Chỉ chủ phòng mới được bắt đầu trận đấu.",
         });
         return;
     }
 
-    // Không bắt đầu lại trận đang chạy hoặc đã kết thúc.
+    // 2. Phòng phải đang chờ.
     if (this.state.roomStatus !== "waiting") {
         client.send("startGameError", {
             message: "Phòng không ở trạng thái chờ.",
@@ -512,50 +587,59 @@ this.onMessage("startGame", (client) => {
         return;
     }
 
-    // Cần có ít nhất một người chơi.
-    if (this.state.players.size < 1) {
+    // 3. Phải đủ số người đã đăng ký từ Lobby.
+    if (playerCount !== this.expectedPlayerCount) {
         client.send("startGameError", {
-            message: "Không có người chơi trong phòng.",
+            message: `Chưa đủ người chơi (${playerCount}/${this.expectedPlayerCount}).`,
         });
         return;
     }
 
-this.state.roomStatus = "playing";
-this.state.gameOver = false;
-this.state.timeRemaining = MATCH_DURATION;
-
-
-        console.log("[WEAPON] Kiểm tra trước khi bắt đầu trận", {
-            roomId: this.roomId,
-            mapId: this.mapId,
-            players: this.state.players.size,
-            pickupCount: this.state.weaponPickups.size,
-            pickups: Array.from(
-                this.state.weaponPickups.values(),
-            ).map((pickup) => ({
-                id: pickup.id,
-                weaponType: pickup.weaponType,
-                available: pickup.available,
-                x: pickup.x,
-                y: pickup.y,
-                z: pickup.z,
-            })),
+    // 4. Phải có ZombieSystem.
+    if (!this.zombieSystem) {
+        client.send("startGameError", {
+            message: "ZombieSystem chưa được khởi tạo.",
         });
+        return;
+    }
 
-        this.zombieSystem?.initialize();
-
-        this.broadcast("gameStarted", {
-            roomCode: this.state.roomCode,
-            mapId: this.mapId,
-            timeRemaining: this.state.timeRemaining,
+    // 5. Phải có zombie thực tế.
+    if (
+        !this.zombiesInitialized ||
+        zombieCount <= 0
+    ) {
+        client.send("startGameError", {
+            message: "Zombie chưa được khởi tạo. Vui lòng thử lại.",
         });
+        return;
+    }
 
-    console.log("[BattleRoom] Game started:", {
+    // 6. Bắt đầu trận đấu.
+    this.state.gameOver = false;
+    this.state.timeRemaining = MATCH_DURATION;
+    this.state.roomStatus = "playing";
+
+    await this.setMetadata({
+        roomCode: this.state.roomCode,
+        mapId: this.mapId,
+        roomStatus: "playing",
+    });
+
+    this.broadcast("gameStarted", {
+        roomCode: this.state.roomCode,
+        mapId: this.mapId,
+        timeRemaining: this.state.timeRemaining,
+    });
+
+    console.log("[BattleRoom] Game started successfully:", {
         roomId: this.roomId,
         hostId: this.hostSessionId,
-        players: this.state.players.size,
+        playerCount,
+        zombieCount,
+        roomStatus: this.state.roomStatus,
     });
 });
+
         this.onMessage("aiming", (client, message) => {
         const player = this.state.players.get(client.sessionId);
 
@@ -636,71 +720,180 @@ player.equippedSlot = slot;
             this.bombSystem?.plantBomb(client.sessionId);
         });
     }
-
-   onJoin(client: Client, options: BattleRoomOptions): void {
-    // Không cho người mới vào khi trận đã bắt đầu.
+onJoin(client: Client, options: BattleRoomOptions): void {
+    // Không nhận người chơi sau khi trận bắt đầu.
     if (this.state.roomStatus !== "waiting") {
         throw new Error(
-            "Trận đấu đã bắt đầu, không thể tham gia."
+            "Trận đấu đã bắt đầu, không thể tham gia.",
         );
     }
 
-    console.log("[BattleRoom] Join:", client.sessionId);
+    // Kiểm tra số người được phép tham gia.
+    if (
+        this.state.players.size >= this.expectedPlayerCount
+    ) {
+        throw new Error(
+            "BattleRoom đã đủ số người chơi.",
+        );
+    }
 
-    // Người đầu tiên vào phòng là chủ phòng.
-    if (!this.hostSessionId) {
+    // Kiểm tra token.
+    const token = options?.battleJoinToken;
+
+    if (
+        typeof token !== "string" ||
+        !token ||
+        this.usedJoinTokens.has(token)
+    ) {
+        console.warn("[BattleRoom] Invalid join token:", {
+            sessionId: client.sessionId,
+            hasToken: Boolean(token),
+        });
+
+        throw new Error(
+            "Token tham gia BattleRoom không hợp lệ.",
+        );
+    }
+
+    const credential = this.joinCredentials.get(token);
+
+    if (!credential) {
+        console.warn("[BattleRoom] Unknown join token:", {
+            sessionId: client.sessionId,
+        });
+
+        throw new Error(
+            "Không tìm thấy thông tin xác thực người chơi.",
+        );
+    }
+
+    // Xác định host bằng token được cấp riêng cho host.
+    const isHostToken = token === this.hostJoinToken;
+
+    if (isHostToken !== credential.isHost) {
+        throw new Error(
+            "Thông tin xác thực host không hợp lệ.",
+        );
+    }
+
+    if (isHostToken && this.hostSessionId) {
+        throw new Error(
+            "Chủ phòng đã tham gia BattleRoom.",
+        );
+    }
+
+    // Đánh dấu token đã sử dụng.
+    this.usedJoinTokens.add(token);
+    this.joinCredentials.delete(token);
+
+    console.log("[BattleRoom] Authenticated join:", {
+        sessionId: client.sessionId,
+        lobbySessionId: credential.lobbySessionId,
+        isHost: isHostToken,
+        playerCountBefore: this.state.players.size,
+        expectedPlayerCount: this.expectedPlayerCount,
+    });
+
+    // Chỉ token host mới được xác định làm host.
+    if (isHostToken) {
         this.hostSessionId = client.sessionId;
     }
 
-    // Đồng bộ chủ phòng cho tất cả client.
-    this.state.hostId = this.hostSessionId;
+    this.state.hostId = this.hostSessionId ?? "";
 
-        const player = new PlayerState();
+    const player = new PlayerState();
 
-        player.id = client.sessionId;
+    player.id = client.sessionId;
 
-        player.name =
-            typeof options?.name === "string" && options.name.trim()
-                ? options.name.trim().slice(0, 24)
-                : `Player ${this.state.players.size + 1}`;
+    player.name =
+        typeof options?.name === "string" && options.name.trim()
+            ? options.name.trim().slice(0, 24)
+            : `Player ${this.state.players.size + 1}`;
 
-        player.weapon1 = "";
-        player.weapon2 = "";
-        player.equippedSlot = 0;
-        player.ammo = 0;
+    player.weapon1 = "";
+    player.weapon2 = "";
+    player.equippedSlot = 0;
+    player.ammo = 0;
 
-        player.hp = 100;
-        player.alive = true;
-        player.moving = false;
-        player.rotation = 0;
+    player.hp = 100;
+    player.alive = true;
+    player.moving = false;
+    player.rotation = 0;
 
-        if (!this.spawnSystem) {
-            throw new Error(
-                "[BattleRoom] SpawnSystem chưa được khởi tạo.",
+    if (!this.spawnSystem) {
+        throw new Error(
+            "[BattleRoom] SpawnSystem chưa được khởi tạo.",
+        );
+    }
+
+    this.spawnSystem.initializePlayer(
+        player,
+        client.sessionId,
+    );
+
+    this.state.players.set(client.sessionId, player);
+
+    console.log("[SPAWN DEBUG] Server assigned position:", {
+        sessionId: client.sessionId,
+        mapId: this.mapId,
+        x: player.x,
+        y: player.y,
+        z: player.z,
+        alive: player.alive,
+    });
+
+    // ========================================================
+    // INITIALIZE ZOMBIES - CHỈ MỘT LẦN
+    // ========================================================
+
+    if (!this.zombiesInitialized && this.zombieSystem) {
+        try {
+            this.zombieSystem.initialize();
+
+            const zombieCount = this.state.zombies.size;
+
+            if (zombieCount === 0) {
+                throw new Error(
+                    "ZombieSystem không tạo được zombie.",
+                );
+            }
+
+            this.zombiesInitialized = true;
+
+            console.log("[ZOMBIE] INITIALIZATION SUCCESS:", {
+                roomId: this.roomId,
+                zombieCount,
+            });
+        } catch (error) {
+            this.zombiesInitialized = false;
+            this.state.zombies.clear();
+
+            console.error(
+                "[ZOMBIE] INITIALIZATION FAILED:",
+                error,
             );
         }
-
- this.spawnSystem.initializePlayer(
-    player,
-    client.sessionId,
-);
-
-console.log("[SPAWN DEBUG] Server assigned position:", {
-    sessionId: client.sessionId,
-    mapId: this.mapId,
-    x: player.x,
-    y: player.y,
-    z: player.z,
-    alive: player.alive,
-});
-
-this.state.players.set(client.sessionId, player);
-        this.broadcast("hostChanged", {
-            hostId: this.hostSessionId,
-        });
-
-        console.log("[BattleRoom] Player joined:", player.name);
     }
+
+    this.broadcast("hostChanged", {
+        hostId: this.state.hostId,
+    });
+
+    this.broadcast("battlePlayerCount", {
+        playerCount: this.state.players.size,
+        expectedPlayerCount: this.expectedPlayerCount,
+    });
+
+    console.log("[BattleRoom] Player joined:", {
+        name: player.name,
+        sessionId: client.sessionId,
+        hostId: this.state.hostId,
+        playerCount: this.state.players.size,
+        expectedPlayerCount: this.expectedPlayerCount,
+        zombiesInitialized: this.zombiesInitialized,
+        zombieCount: this.state.zombies.size,
+    });
+}
 
     onLeave(client: Client): void {
         const sessionId = client.sessionId;

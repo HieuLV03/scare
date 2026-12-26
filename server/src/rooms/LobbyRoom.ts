@@ -1,8 +1,7 @@
 
-import { Client, Room, type RoomOptions } from "colyseus";
+import { Client, Room, type RoomOptions, matchMaker } from "colyseus";
+import { randomBytes } from "node:crypto";
 import { LobbyState, LobbyPlayerState } from "../schema/LobbyState.js";
-
-const MATCH_DURATION = 300;
 
 interface LobbyRoomOptions extends RoomOptions {
     roomCode?: string;
@@ -10,8 +9,17 @@ interface LobbyRoomOptions extends RoomOptions {
     name?: string;
 }
 
+interface BattleJoinCredential {
+    lobbySessionId: string;
+    isHost: boolean;
+}
+
 function generateRoomCode(): string {
     return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function generateJoinToken(): string {
+    return randomBytes(32).toString("hex");
 }
 
 export class LobbyRoom extends Room<LobbyRoomOptions> {
@@ -79,7 +87,9 @@ export class LobbyRoom extends Room<LobbyRoomOptions> {
                 return;
             }
 
-            if (this.state.players.size < 1) {
+            const expectedPlayerCount = this.state.players.size;
+
+            if (expectedPlayerCount < 1) {
                 client.send("startGameError", {
                     message: "Không có người chơi trong phòng.",
                 });
@@ -87,36 +97,104 @@ export class LobbyRoom extends Room<LobbyRoomOptions> {
             }
 
             this.startingGame = true;
+            this.state.roomStatus = "starting";
 
             try {
                 /*
-                 * Chỉ tạo BattleRoom ở bước này.
-                 * BattleRoom cần tự tải collision và khởi tạo gameplay.
+                 * Tạo token riêng cho từng người chơi.
+                 * Token được lưu ở server và truyền riêng cho đúng client.
                  */
-                const battleRoom = await this.createBattleRoom();
-this.state.roomStatus = "playing";
+                const joinCredentials: Record<
+                    string,
+                    BattleJoinCredential
+                > = {};
 
-await this.setMetadata({
-    roomCode: this.state.roomCode,
-    mapId: this.mapId,
-    roomStatus: "playing",
+                const playerTokens = new Map<string, string>();
+
+                for (const lobbySessionId of this.state.players.keys()) {
+                    const token = generateJoinToken();
+
+                    joinCredentials[token] = {
+                        lobbySessionId,
+                        isHost: lobbySessionId === this.hostSessionId,
+                    };
+
+                    playerTokens.set(lobbySessionId, token);
+                }
+
+                const hostJoinToken = this.hostSessionId
+                    ? playerTokens.get(this.hostSessionId)
+                    : undefined;
+
+                if (!hostJoinToken) {
+                    throw new Error("Không tạo được token cho chủ phòng.");
+                }
+
+                const battleRoom = await this.createBattleRoom({
+                    expectedPlayerCount,
+                    joinCredentials,
+                    hostJoinToken,
+                });
+
+                /*
+                 * Không chuyển Lobby thành playing.
+                 * Trận đấu vẫn waiting ở BattleRoom cho đến khi host xác nhận.
+                 */
+                await this.setMetadata({
+                    roomCode: this.state.roomCode,
+                    mapId: this.mapId,
+                    roomStatus: "starting",
+                    battleRoomId: battleRoom.roomId,
+                });
+
+                /*
+                 * Gửi thông tin BattleRoom và token riêng
+                 * đến từng người chơi trong Lobby.
+                 */
+               console.log("[LOBBY DEBUG] BATTLE ROOM CREATED:", {
     battleRoomId: battleRoom.roomId,
+    roomCode: this.state.roomCode,
+    expectedPlayerCount,
+    lobbyClientCount: this.clients.length,
+    tokenCount: playerTokens.size,
 });
 
-this.broadcast("gameStarting", {
-    roomCode: this.state.roomCode,
-    mapId: this.mapId,
-    battleRoomId: battleRoom.roomId,
-});
+for (const lobbyClient of this.clients) {
+    const token = playerTokens.get(lobbyClient.sessionId);
 
-console.log("[LobbyRoom] Game started:", {
-    lobbyRoomId: this.roomId,
-    battleRoomId: battleRoom.roomId,
-    roomCode: this.state.roomCode,
-});
-                console.log("[LobbyRoom] Battle room created:", {
+    console.log("[LOBBY DEBUG] PREPARE GAME STARTING:", {
+        sessionId: lobbyClient.sessionId,
+        battleRoomId: battleRoom.roomId,
+        hasToken: Boolean(token),
+        tokenLength: token?.length ?? 0,
+    });
+
+    if (!token) {
+        console.error(
+            "[LOBBY DEBUG] MISSING TOKEN:",
+            lobbyClient.sessionId,
+        );
+        continue;
+    }
+
+    const payload = {
+        roomCode: this.state.roomCode,
+        mapId: this.mapId,
+        battleRoomId: battleRoom.roomId,
+        battleJoinToken: token,
+    };
+
+    console.log("[LOBBY DEBUG] SENDING PAYLOAD:", payload);
+
+    lobbyClient.send("gameStarting", payload);
+}
+
+                console.log("[LobbyRoom] BattleRoom created:", {
                     lobbyRoomId: this.roomId,
                     battleRoomId: battleRoom.roomId,
+                    roomCode: this.state.roomCode,
+                    expectedPlayerCount,
+                    hostLobbySessionId: this.hostSessionId,
                 });
             } catch (error) {
                 console.error("[LobbyRoom] Start game failed:", error);
@@ -138,16 +216,17 @@ console.log("[LobbyRoom] Game started:", {
         });
     }
 
-    private async createBattleRoom() {
-        /*
-         * Tạo BattleRoom bằng matchMaker để giữ quyền quản lý
-         * room ở server. Cần đăng ký room "battle" trong index.ts.
-         */
-        const { matchMaker } = await import("colyseus");
-
+    private async createBattleRoom(options: {
+        expectedPlayerCount: number;
+        joinCredentials: Record<string, BattleJoinCredential>;
+        hostJoinToken: string;
+    }) {
         return matchMaker.createRoom("battle", {
             roomCode: this.state.roomCode,
             mapId: this.mapId,
+            expectedPlayerCount: options.expectedPlayerCount,
+            joinCredentials: options.joinCredentials,
+            hostJoinToken: options.hostJoinToken,
         });
     }
 
@@ -161,6 +240,10 @@ console.log("[LobbyRoom] Game started:", {
             options.roomCode !== this.state.roomCode
         ) {
             throw new Error("Mã phòng không chính xác.");
+        }
+
+        if (this.state.players.size >= this.maxClients) {
+            throw new Error("Phòng đã đầy.");
         }
 
         if (!this.hostSessionId) {

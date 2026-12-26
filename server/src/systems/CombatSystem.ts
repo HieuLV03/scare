@@ -87,7 +87,8 @@ export class CombatSystem {
     };
 
     private readonly scareObjectRadius = 1.05;
-
+// Chỉ kích hoạt jumpscare một lần khi toàn bộ zombie bị tiêu diệt.
+private allZombiesKilledTriggered = false;
     constructor(options: CombatSystemOptions) {
         this.state = options.state;
         this.collision = options.collision;
@@ -650,35 +651,85 @@ private handlePunchAttack(
     // ========================================================
     // ZOMBIE DAMAGE
     // ========================================================
+private damageZombie(
+    attackerId: string,
+    zombieId: string,
+    damage: number,
+): void {
+    const zombie = this.state.zombies.get(zombieId);
 
-    private damageZombie(
-        attackerId: string,
-        zombieId: string,
-        damage: number,
-    ): void {
-        const zombie = this.state.zombies.get(zombieId);
+    if (!zombie || !zombie.alive) return;
 
-        if (!zombie || !zombie.alive) return;
+    const actualDamage = Math.min(
+        zombie.hp,
+        damage,
+    );
 
-        zombie.hp = Math.max(
-            0,
-            zombie.hp - damage,
-        );
+    zombie.hp = Math.max(
+        0,
+        zombie.hp - actualDamage,
+    );
 
-        if (zombie.hp <= 0) {
-            zombie.hp = 0;
-            zombie.alive = false;
-        }
+    const isDead = zombie.hp <= 0;
 
-        this.broadcast("zombieDamaged", {
-            attackerId,
-            zombieId,
-            damage,
-            hp: zombie.hp,
-            alive: zombie.alive,
-        });
+    if (isDead) {
+        zombie.hp = 0;
+        zombie.alive = false;
+        zombie.moving = false;
+        zombie.attacking = false;
     }
 
+    // Thông báo sát thương cho client.
+    this.broadcast("zombieDamaged", {
+        attackerId,
+        zombieId,
+        damage: actualDamage,
+        hp: zombie.hp,
+        alive: zombie.alive,
+    });
+
+    if (!isDead) return;
+
+    console.log("[ZOMBIE] KILLED:", {
+        zombieId,
+        attackerId,
+        hp: zombie.hp,
+    });
+
+    // Đếm số zombie còn sống.
+    let aliveCount = 0;
+    let deadCount = 0;
+
+    this.state.zombies.forEach((currentZombie) => {
+        if (currentZombie.alive) {
+            aliveCount++;
+        } else {
+            deadCount++;
+        }
+    });
+
+    console.log("[ZOMBIE] REMAINING:", {
+        total: this.state.zombies.size,
+        alive: aliveCount,
+        dead: deadCount,
+    });
+
+    // Chỉ kích hoạt khi không còn zombie sống.
+    if (
+        aliveCount === 0 &&
+        this.state.zombies.size > 0 &&
+        !this.allZombiesKilledTriggered
+    ) {
+        this.allZombiesKilledTriggered = true;
+
+        console.log("[ZOMBIE] ALL ZOMBIES KILLED!");
+
+        this.broadcast("allZombiesKilled", {
+            totalKilled: deadCount,
+            totalZombies: this.state.zombies.size,
+        });
+    }
+}
     // ========================================================
     // DESTRUCTIBLE OBJECT DAMAGE
     // ========================================================

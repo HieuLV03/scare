@@ -178,6 +178,11 @@ export class ZombieState extends Schema {
     @type("number")
     hp: number = 100;
 
+
+    // Tốc độ di chuyển riêng của zombie.
+    @type("number")
+    speed: number = 1.5;
+    
     @type("boolean")
     alive: boolean = true;
 

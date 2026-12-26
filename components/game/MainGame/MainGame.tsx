@@ -53,7 +53,15 @@ export default function MainGame({
     const [mapId, setMapId] = useState<MapId>("hospital");
     const [scareTrigger, setScareTrigger] = useState(0);
     const [isLeaving, setIsLeaving] = useState(false);
+const scareTriggeredRef = useRef(false);
 
+const triggerJumpScare = useCallback(() => {
+    if (scareTriggeredRef.current) return;
+
+    scareTriggeredRef.current = true;
+
+triggerJumpScare();
+}, []);
     const leavingRef = useRef(false);
     const roomRef = useRef(room);
 
@@ -133,7 +141,37 @@ useEffect(() => {
             }
         };
     }, [room]);
+// ========================================================
+// ROOM EVENTS: ALL ZOMBIES KILLED
+// ========================================================
 
+useEffect(() => {
+    if (!room) return;
+
+    let hasTriggered = false;
+
+    const unsubscribeAllZombiesKilled = room.onMessage(
+        "allZombiesKilled",
+        (data: {
+            totalKilled?: number;
+        }) => {
+            if (hasTriggered) return;
+
+            hasTriggered = true;
+
+            console.log("[ZOMBIE] ALL ZOMBIES KILLED:", data);
+
+            // Kích hoạt hình ảnh và âm thanh jumpscare
+            setScareTrigger((previous) => previous + 1);
+        },
+    );
+
+    return () => {
+        if (typeof unsubscribeAllZombiesKilled === "function") {
+            unsubscribeAllZombiesKilled();
+        }
+    };
+}, [room]);
     // ========================================================
     // ROOM EVENTS: MAP
     // ========================================================
