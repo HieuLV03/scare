@@ -1,6 +1,6 @@
 export const MODEL_PATH = "/models/character/character.glb";
 
-export const MODEL_SCALE = .5;
+export const MODEL_SCALE = 1;
 
 export const HELD_WEAPON_POSES = {
     idle: {

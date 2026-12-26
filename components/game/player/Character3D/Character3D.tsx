@@ -17,6 +17,7 @@ import {
 } from "@react-three/drei";
 
 import { SkeletonUtils } from "three-stdlib";
+import * as THREE from "three";
 
 import {
     Box3,
@@ -83,7 +84,9 @@ export default function Character3D({
         () => SkeletonUtils.clone(scene),
         [scene],
     );
-
+const modelRootRef = useRef<THREE.Group | null>(null);
+const groundOffsetRef = useRef(0);
+const groundInitializedRef = useRef(false);
     // ========================================================
     // FIND HEAD / NECK
     // ========================================================
@@ -1274,9 +1277,41 @@ export default function Character3D({
     // ========================================================
     // RENDER
     // ========================================================
+useEffect(() => {
+    groundInitializedRef.current = false;
+    groundOffsetRef.current = 0;
+}, [clonedScene]);
 
-    return (
-        <group scale={MODEL_SCALE}>
+useFrame(() => {
+    const modelRoot = modelRootRef.current;
+
+    if (!modelRoot || groundInitializedRef.current) {
+        return;
+    }
+
+    clonedScene.updateMatrixWorld(true);
+
+    const box = new Box3().setFromObject(clonedScene);
+
+    if (!Number.isFinite(box.min.y)) return;
+
+    const offset = -box.min.y;
+
+    groundOffsetRef.current = offset;
+    modelRoot.position.y = offset;
+
+    groundInitializedRef.current = true;
+
+    console.log("[GROUND CALIBRATION]", {
+        minY: box.min.y,
+        maxY: box.max.y,
+        offset,
+        modelScale: MODEL_SCALE,
+    });
+});
+return (
+    <group scale={MODEL_SCALE}>
+        <group ref={modelRootRef}>
             <primitive object={clonedScene} />
 
             <CharacterClothing
@@ -1292,7 +1327,8 @@ export default function Character3D({
                 leftHandGripTargetRef={leftHandGripTargetRef}
             />
         </group>
-    );
+    </group>
+);
 }
 
 // ============================================================
