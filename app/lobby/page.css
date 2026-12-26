@@ -467,36 +467,130 @@
 }
 
 /* =========================================================
-   MOBILE
-========================================================= */
+/* =========================================
+   MOBILE PORTRAIT
+========================================= */
 
 @media (max-width: 650px) {
-
     .lobby-page {
         overflow-y: auto;
         overflow-x: hidden;
     }
 
     .lobby-shell {
-        width: 100%;
-        min-height: 100%;
+        width: calc(100% - 20px);
         height: auto;
-        padding: 0 13px 18px;
+        min-height: 100%;
+        padding: 8px 0 12px;
     }
 
     .lobby-header {
-        position: sticky;
-        top: 0;
-        z-index: 10;
-        flex: 0 0 58px;
-        margin: 0 -13px;
-        padding: 0 13px;
-        background: rgba(9,13,18,.96);
-        backdrop-filter: blur(14px);
+        flex: 0 0 45px;
+        padding-bottom: 8px;
+    }
+
+    .lobby-content {
+        display: flex;
+        flex-direction: column;
+        flex: none;
+        gap: 10px;
+        padding-top: 10px;
+    }
+
+    .lobby-players,
+    .lobby-info {
+        min-height: auto;
+        padding: 12px;
+    }
+
+    .lobby-panel-header {
+        padding-bottom: 9px;
+    }
+
+    .lobby-panel-header h1 {
+        font-size: 17px;
+    }
+
+    .lobby-player-list {
+        flex: none;
+        max-height: 180px;
+        overflow-y: auto;
+        padding: 8px 2px;
+        gap: 6px;
+    }
+
+    .lobby-player {
+        min-height: 46px;
+        padding: 5px 8px;
+    }
+
+    .lobby-avatar {
+        width: 33px;
+        height: 33px;
+        flex-basis: 33px;
+    }
+
+    .lobby-player-footer {
+        padding-top: 8px;
+    }
+
+    .lobby-info {
+        gap: 10px;
+    }
+
+    .lobby-map {
+        display: none;
+    }
+
+    .lobby-room-code {
+        padding: 10px 12px;
+    }
+
+    .lobby-code-row {
+        margin-top: 3px;
+    }
+
+    .lobby-code-row strong {
+        font-size: 25px;
+    }
+
+    .lobby-match-info {
+        display: none;
+    }
+
+    .lobby-start-area {
+        margin-top: 0;
+    }
+
+    .lobby-start-button {
+        min-height: 48px;
+        font-size: 11px;
+    }
+}
+
+/* =========================================
+   MOBILE LANDSCAPE
+========================================= */
+
+@media (max-width: 900px) and (orientation: landscape) {
+    .lobby-page {
+        overflow: hidden;
+    }
+
+    .lobby-shell {
+        width: min(850px, calc(100% - 24px));
+        height: 100dvh;
+        min-height: 0;
+        padding: 5px 0;
+    }
+
+    .lobby-header {
+        flex: 0 0 38px;
+        padding-bottom: 5px;
     }
 
     .lobby-brand span {
-        font-size: 13px;
+        font-size: 12px;
         letter-spacing: 2px;
     }
 
@@ -504,46 +598,36 @@
         gap: 10px;
     }
 
-    .lobby-connection {
-        font-size: 9px;
-    }
-
     .lobby-leave {
-        padding: 8px 10px;
-        font-size: 9px;
+        padding: 6px 10px;
     }
 
-    /* Quan trọng: chuyển sang layout dọc tự nhiên */
+    /* Hai cột nằm ngang */
     .lobby-content {
-        flex: none;
+        flex: 1;
         min-height: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        padding: 13px 0 0;
+        display: grid;
+        grid-template-columns: 1fr 0.85fr;
+        grid-template-rows: minmax(0, 1fr);
+        gap: 10px;
+        padding: 8px 0 2px;
     }
 
     .lobby-players,
     .lobby-info {
-        width: 100%;
-        min-height: auto;
-        overflow: visible;
-        padding: 14px;
-        border-radius: 11px;
+        min-height: 0;
+        overflow: hidden;
+        padding: 10px;
+        gap: 8px;
     }
 
-    /* PLAYER PANEL */
-
-    .lobby-players {
-        order: 1;
-    }
-
+    /* PLAYER */
     .lobby-panel-header {
-        padding-bottom: 11px;
+        padding-bottom: 7px;
     }
 
     .lobby-panel-header h1 {
-        font-size: 18px;
+        font-size: 15px;
     }
 
     .lobby-label {
@@ -551,211 +635,133 @@
     }
 
     .lobby-count {
-        padding: 7px 11px;
-        font-size: 12px;
+        padding: 5px 8px;
+        font-size: 11px;
     }
 
     .lobby-player-list {
-        flex: none;
+        flex: 1;
         min-height: 0;
-        max-height: 230px;
+        max-height: none;
         overflow-y: auto;
-        gap: 7px;
-        padding: 10px 2px;
+        padding: 6px 2px;
+        gap: 5px;
     }
 
     .lobby-player {
-        min-height: 53px;
-        padding: 7px 9px;
-        gap: 10px;
+        min-height: 40px;
+        padding: 4px 7px;
+        gap: 8px;
     }
 
     .lobby-avatar {
-        width: 35px;
-        height: 35px;
-        flex-basis: 35px;
-        font-size: 14px;
-    }
-
-    .lobby-player-info strong {
-        font-size: 11px;
-    }
-
-    .lobby-player-info > span {
-        font-size: 9px;
-    }
-
-    .lobby-player-footer {
-        padding-top: 10px;
-        font-size: 9px;
-    }
-
-    /* ROOM PANEL */
-
-    .lobby-info {
-        order: 2;
-        gap: 12px;
-        background: linear-gradient(145deg, #17212c, #101720);
-    }
-
-    .lobby-map {
-        display: flex;
-        padding-bottom: 11px;
-        border-bottom: 1px solid var(--border);
-    }
-
-    .lobby-map-image {
-        width: 43px;
-        height: 43px;
-        flex-basis: 43px;
-        font-size: 21px;
-    }
-
-    .lobby-map h2 {
-        font-size: 13px;
-    }
-
-    .lobby-map p {
-        font-size: 9px;
-    }
-
-    .lobby-room-code {
-        padding: 12px;
-    }
-
-    .lobby-code-row {
-        margin-top: 5px;
-    }
-
-    .lobby-code-row strong {
-        font-size: clamp(23px, 7vw, 30px);
-        letter-spacing: 4px;
-    }
-
-    .lobby-code-row button {
-        width: 35px;
-        height: 35px;
-        flex-basis: 35px;
-    }
-
-    .lobby-copy-status {
-        margin-top: 4px;
-        font-size: 9px;
-    }
-
-    /* Hiện thông tin trận đấu trên mobile */
-    .lobby-match-info {
-        display: flex;
-    }
-
-    .lobby-match-info > div {
-        padding: 9px 0;
-        font-size: 10px;
-    }
-
-    /* START BUTTON - LUÔN DỄ NHÌN */
-
-    .lobby-start-area {
-        position: sticky;
-        bottom: 0;
-        z-index: 5;
-        margin: 0 -14px -14px;
-        padding: 12px 14px max(14px, env(safe-area-inset-bottom));
-        background: linear-gradient(
-            180deg,
-            rgba(18,25,35,.92),
-            rgba(18,25,35,.99)
-        );
-        border-top: 1px solid var(--border);
-        border-radius: 0 0 11px 11px;
-        backdrop-filter: blur(12px);
-    }
-
-    .lobby-start-button {
-        min-height: 53px;
-        border-radius: 9px;
+        width: 30px;
+        height: 30px;
+        flex-basis: 30px;
         font-size: 12px;
     }
 
-    .lobby-waiting {
-        padding: 11px;
+    .lobby-player-info {
+        gap: 2px;
     }
 
-    .lobby-waiting strong {
-        font-size: 11px;
-    }
-
-    .lobby-waiting p {
-        font-size: 9px;
-    }
-
-    .lobby-message {
-        margin-top: 8px;
+    .lobby-player-info strong {
         font-size: 10px;
     }
-}
 
-/* SMALL PHONE */
-
-@media (max-width: 380px) {
-
-    .lobby-shell {
-        padding-left: 10px;
-        padding-right: 10px;
+    .lobby-player-info > span {
+        font-size: 8px;
     }
 
-    .lobby-header {
-        margin-left: -10px;
-        margin-right: -10px;
-        padding-left: 10px;
-        padding-right: 10px;
+    .lobby-player-footer {
+        padding-top: 6px;
+        font-size: 8px;
     }
 
-    .lobby-connection {
+    /* ROOM */
+    .lobby-map,
+    .lobby-match-info {
         display: none;
     }
 
-    .lobby-players,
-    .lobby-info {
-        padding: 11px;
+    .lobby-room-code {
+        padding: 10px;
+    }
+
+    .lobby-code-row {
+        margin-top: 3px;
     }
 
     .lobby-code-row strong {
-        font-size: 22px;
+        font-size: clamp(19px, 4vw, 26px);
         letter-spacing: 3px;
     }
 
+    .lobby-code-row button {
+        width: 32px;
+        height: 32px;
+        flex-basis: 32px;
+    }
+
+    .lobby-copy-status {
+        font-size: 8px;
+        margin-top: 3px;
+    }
+
+    /* BUTTON LUÔN Ở CUỐI PANEL */
     .lobby-start-area {
-        margin-left: -11px;
-        margin-right: -11px;
-        padding-left: 11px;
-        padding-right: 11px;
+        margin-top: auto;
+        flex-shrink: 0;
+    }
+
+    .lobby-start-button {
+        min-height: 45px;
+        padding: 0 10px;
+        font-size: 10px;
+    }
+
+    .lobby-waiting {
+        padding: 9px;
+    }
+
+    .lobby-waiting strong {
+        font-size: 10px;
+    }
+
+    .lobby-waiting p {
+        font-size: 8px;
+        margin-top: 3px;
+    }
+
+    .lobby-message {
+        font-size: 9px;
+        margin-top: 5px;
     }
 }
 
-/* SHORT SCREEN */
-
-@media (max-height: 650px) and (min-width: 651px) {
-
-    .lobby-shell {
-        padding: 8px 0;
-    }
-
-    .lobby-content {
-        padding-top: 9px;
+/* Màn hình ngang đặc biệt thấp */
+@media (max-height: 400px) and (orientation: landscape) {
+    .lobby-header {
+        flex-basis: 32px;
     }
 
     .lobby-players,
     .lobby-info {
-        padding: 12px;
-    }
-
-    .lobby-info {
-        gap: 9px;
+        padding: 7px;
     }
 
     .lobby-player {
-        min-height: 48px;
+        min-height: 34px;
+    }
+
+    .lobby-avatar {
+        width: 26px;
+        height: 26px;
+        flex-basis: 26px;
+    }
+
+    .lobby-start-button {
+        min-height: 39px;
     }
 }
 
