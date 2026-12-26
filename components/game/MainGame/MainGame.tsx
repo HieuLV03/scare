@@ -53,6 +53,8 @@ export default function MainGame({
     const [mapId, setMapId] = useState<MapId>("hospital");
     const [scareTrigger, setScareTrigger] = useState(0);
     const [isLeaving, setIsLeaving] = useState(false);
+    const [startGameError, setStartGameError] = useState("");
+const [isStartingGame, setIsStartingGame] = useState(false);
 const scareTriggeredRef = useRef(false);
 
 const triggerJumpScare = useCallback(() => {
@@ -208,6 +210,80 @@ useEffect(() => {
 
     room.onStateChange(updateMapId);
 
+}, [room]);
+// ========================================================
+// START BATTLE ROOM
+// ========================================================
+
+const handleStartGame = useCallback(() => {
+    if (!room) return;
+
+    const currentStatus = room.state?.roomStatus;
+    const currentHostId = room.state?.hostId;
+
+    if (currentStatus !== "waiting") {
+        setStartGameError("Phòng không còn ở trạng thái chờ.");
+        return;
+    }
+
+    if (currentHostId !== room.sessionId) {
+        setStartGameError("Chỉ chủ phòng mới được bắt đầu.");
+        return;
+    }
+
+    setStartGameError("");
+    setIsStartingGame(true);
+
+    console.log("[MAIN GAME] Sending startGame:", {
+        roomId: room.roomId,
+        sessionId: room.sessionId,
+        hostId: currentHostId,
+        roomStatus: currentStatus,
+        playerCount: room.state?.players?.size,
+    });
+
+    room.send("startGame");
+}, [room]);
+
+// ========================================================
+// START GAME SERVER RESPONSE
+// ========================================================
+
+useEffect(() => {
+    if (!room) return;
+
+    const unsubscribeError = room.onMessage(
+        "startGameError",
+        (data: { message?: string }) => {
+            console.error("[MAIN GAME] Start game rejected:", data);
+
+            setIsStartingGame(false);
+
+            setStartGameError(
+                data?.message || "Không thể bắt đầu trận đấu.",
+            );
+        },
+    );
+
+    const unsubscribeStarted = room.onMessage(
+        "gameStarted",
+        (data) => {
+            console.log("[MAIN GAME] Game started:", data);
+
+            setIsStartingGame(false);
+            setStartGameError("");
+        },
+    );
+
+    return () => {
+        if (typeof unsubscribeError === "function") {
+            unsubscribeError();
+        }
+
+        if (typeof unsubscribeStarted === "function") {
+            unsubscribeStarted();
+        }
+    };
 }, [room]);
     // ========================================================
     // LEAVE GAME
