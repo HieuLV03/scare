@@ -1,13 +1,8 @@
 "use client";
-
 import { useEffect, useMemo } from "react";
-
 import { createPortal } from "@react-three/fiber";
-
 import type { Object3D } from "three";
-
 import WeaponModel from "../../../weapons/WeaponModel";
-
 import {
     HELD_WEAPON_POSES,
 } from "../character.constants";
