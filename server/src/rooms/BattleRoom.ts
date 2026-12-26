@@ -431,17 +431,24 @@ this.onMessage(
             reject("not_hospital");
             return;
         }
-
-     if (this.state.roomStatus !== "playing") {
-    reject("game_not_started");
+// Chỉ cho phép mở/đóng cửa khi trận đấu đang diễn ra.
+if (this.state.roomStatus === "waiting") {
+    reject("game_not_started", {
+        roomStatus: this.state.roomStatus,
+        message: "Đang chờ chủ phòng bắt đầu trận đấu.",
+    });
     return;
 }
 
-if (this.state.gameOver) {
-    reject("game_over");
+if (
+    this.state.roomStatus !== "playing" ||
+    this.state.gameOver
+) {
+    reject("game_over", {
+        roomStatus: this.state.roomStatus,
+    });
     return;
 }
-
         const config = HOSPITAL_DOORS.find(
             item => item.id === doorId,
         );
@@ -782,9 +789,6 @@ onJoin(client: Client, options: BattleRoomOptions): void {
         );
     }
 
-    // Đánh dấu token đã sử dụng.
-    this.usedJoinTokens.add(token);
-    this.joinCredentials.delete(token);
 
     console.log("[BattleRoom] Authenticated join:", {
         sessionId: client.sessionId,
@@ -832,7 +836,9 @@ onJoin(client: Client, options: BattleRoomOptions): void {
     );
 
     this.state.players.set(client.sessionId, player);
-
+// Chỉ tiêu thụ token sau khi người chơi đã được thêm thành công.
+this.usedJoinTokens.add(token);
+this.joinCredentials.delete(token);
     console.log("[SPAWN DEBUG] Server assigned position:", {
         sessionId: client.sessionId,
         mapId: this.mapId,
