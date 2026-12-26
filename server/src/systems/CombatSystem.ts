@@ -68,7 +68,7 @@ export class CombatSystem {
     private readonly maxHp = 100;
     private readonly respawnDelay = 3000;
 
-    private readonly punchRange = 1.8;
+    private readonly punchRange = 2.5;
     private readonly punchDamage = 10;
     private readonly punchCooldown = 500;
 
